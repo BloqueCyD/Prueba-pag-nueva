@@ -1,4 +1,4 @@
-// Renueva base-oficial.js sin navegador. Lo corre GitHub cada semana (.github/workflows/actualizar-base.yml).
+// Renueva base-oficial.js sin navegador. Lo corre GitHub de lunes a viernes (.github/workflows/actualizar-base.yml).
 // Usa el mismo código que actualizar-base.html, así las reglas de conteo están en un solo lugar.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -28,7 +28,7 @@ class DOMParser {
 }
 
 const leerBase = s => JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1));
-const contar = b => ({ expedientes: b.exps.length, aprobados: b.exps.filter(e => e.s === 1 || (e.k && e.k.s === 1)).length, sesiones: b.sesiones.length, despachos: Object.keys(b.despachos).length, reuniones: b.reuniones.length, asistencias: b.asistencia.sesiones.length });
+const contar = b => ({ expedientes: b.exps.length, aprobados: b.exps.filter(e => e.s === 1 || (e.k && e.k.s === 1)).length, conComision: b.exps.filter(e => e.j && e.j.length).length, conTexto: b.exps.filter(e => e.x).length, sesiones: b.sesiones.length, despachos: Object.keys(b.despachos).length, reuniones: b.reuniones.length, asistencias: b.asistencia.sesiones.length });
 
 // Una respuesta incompleta del servicio oficial no puede reemplazar datos buenos.
 function controlar(nueva, vieja) {
@@ -50,5 +50,5 @@ const base = await ctx.Oficial.generar((t, n, m) => { if (t !== paso) { paso = t
 const { n, v, mal } = controlar(base, leerBase(fs.readFileSync(ARCHIVO, 'utf8')));
 console.log('Antes:', JSON.stringify(v)); console.log('Ahora:', JSON.stringify(n));
 if (mal.length) { console.error('No se reemplaza la base. ' + mal.join('; ')); process.exit(1); }
-fs.writeFileSync(ARCHIVO, '/* Datos públicos de la Legislatura. Lo renueva GitHub cada semana. */\nwindow.BASE_OFICIAL = ' + JSON.stringify(base) + ';\n');
+fs.writeFileSync(ARCHIVO, '/* Datos públicos de la Legislatura. Lo renueva GitHub solo. */\nwindow.BASE_OFICIAL = ' + JSON.stringify(base) + ';\n');
 console.log('Base renovada: ' + base.generado);

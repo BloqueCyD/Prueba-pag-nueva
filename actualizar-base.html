@@ -369,6 +369,8 @@ window.CONFIG = {
     const id = r[0].id_expediente, h = mapa.get(id) || { i: id }; if (!h.fs) await detalleSancion(h).catch(() => {});
     e.k = { n: r[0].cabeza_nro_de_expediente, i: id, s: h.fs ? h.s : 0, fs: h.fs || '', ns: h.ns || '' };
   }
+  // Comisiones a las que fue girado, con la cabecera primero.
+  const giros = (i, nombres) => pedir('GetExpedienteGiros?IdExpediente=' + i).then(r => r.sort((a, b) => a.orden - b.orden).map(g => { if (nombres) nombres[g.id_comision] = g.comision_des; return g.id_comision; }));
   const habiles = (a, z) => tramos(a, z, 1).map(x => x[0]).filter(d => { const n = deISO(d).getDay(); return n > 0 && n < 6; });
   const delBloque = (e, set) => set.has(e.a) || e.c.some(c => set.has(c));
 
@@ -398,10 +400,12 @@ window.CONFIG = {
     await enTandas(exps.filter(e => !e.s && (viejos.has(e) || AGREGADO.test(e.e))), e => cabeza(e, mapa), av('Expedientes unificados'));
     exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
     aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
-    // De los demás bloques alcanza con los datos que usan las comparativas.
-    exps.forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; if (!delBloque(e, set)) ['u', 'e', 'm', 'd', 'an', 'ds', ...(e.f < INICIO ? [] : ['x'])].forEach(k => delete e[k]); else if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
+    const comisiones = {}; let sinGiro = 0;
+    await enTandas(exps, async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
+    if (sinGiro > exps.length * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
+    exps.forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
     const quedan = new Set(exps.flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
-    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], exps, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
+    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
@@ -415,7 +419,7 @@ window.CONFIG = {
     guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
   }
   async function novedades(base) {
-    const K = 'novedades-3', hoy = iso(new Date());
+    const K = 'novedades-4', hoy = iso(new Date());
     const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
     if (desde < mas(hoy, -500)) return { vieja: true };
@@ -443,6 +447,10 @@ window.CONFIG = {
     const previos = (await enTandas([...new Map(nros)], traer)).filter(e => e && !hay.has(e.i)); nuevos.push(...previos);
     // De una ley que venía de antes interesa saber cuándo tuvo la aprobación inicial.
     await enTandas(previos.filter(e => e.t === 'L' && e.s), e => detalleSancion(e).catch(() => {}));
+    // Los giros no se vuelven a pedir si ya se conocen.
+    const vistos = await leer('giros') || {};
+    await enTandas(nuevos.filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
+    guardar('giros', Object.fromEntries(nuevos.filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
     const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
     await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
@@ -451,7 +459,7 @@ window.CONFIG = {
   function unir(base, nov, planilla) {
     const m = new Map(base.exps.map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
     if (nov && !nov.vieja) {
-      [...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, k: e.k || v.k } : { ...e }); });
+      [...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
