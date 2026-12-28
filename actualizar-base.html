@@ -305,6 +305,7 @@ window.CONFIG = {
         const x = new DOMParser().parseFromString((await r.text()).trim(), 'text/xml');
         if (x.querySelector('parsererror')) throw new Error('Respuesta ilegible');
         // Algunas respuestas traen la lista un nivel más adentro.
+        if (typeof dentro === 'function') return dentro(x.documentElement);
         const raiz = dentro ? [...x.documentElement.children].find(n => n.nodeName === dentro) : x.documentElement;
         return raiz ? [...raiz.children].map(campos) : [];
       } catch (e) { if (k >= intentos) throw new Error(ruta.split('?')[0] + ': ' + e.message); await new Promise(ok => setTimeout(ok, 800 * k)); }
@@ -380,6 +381,19 @@ window.CONFIG = {
     r.forEach(o => { const f = aISO(o.sesion_fecha); if (!f || f < desde) return; const k = f + '|' + o.desc_sesion; if (!ses.has(k)) ses.set(k, ses.size); (por[o.id_legislador] = por[o.id_legislador] || {})[ses.get(k)] = /^presente/i.test(o.presente_descripcion) ? 1 : 0; });
     return { sesiones: [...ses.keys()].map(k => k.split('|')), por };
   }
+  // Audiencias públicas del calendario oficial, pasadas y futuras. Se piden siempre completas: pueden cambiar de fecha o suspenderse.
+  async function audiencias() {
+    const guion = s => dmy(s).replace(/\//g, '-'), hijos = (n, t) => [...n.children].filter(c => c.nodeName === t);
+    const r = await pedir(`GetAudienciasByRangoFecha?fch_desde=${guion(INICIO)}&fch_hasta=${guion(mas(iso(new Date()), 400))}`, 3, raiz => {
+      const l = hijos(raiz, 'Listado')[0]; if (!l) throw new Error('Respuesta incompleta');
+      return hijos(l, 'FechaAudiencia').flatMap(d => hijos(d, 'Lista')).flatMap(x => hijos(x, 'Audiencia')).map(campos);
+    });
+    return r.map(o => { const h = /\s(\d{1,2}):(\d{2})/.exec(o.fecha_hora) || []; return { f: aISO(o.fecha_hora), h: h[1] ? pad(+h[1]) + ':' + h[2] : '', c: o.id_comision, i: o.id_expediente, n: o.expediente, x: o.sumario, l: o.sala_reunion, d: aISO(o.insc_fecha_desde), z: aISO(o.insc_fecha_hasta), ...(/true/i.test(o.suspendida) ? { su: 1 } : {}) }; }).filter(a => a.f && a.n);
+  }
+  // Sesiones ya convocadas y días con reuniones de comisión más allá de las próximas semanas, según el mismo calendario.
+  const milis = s => deISO(s).getTime();
+  const convocadas = hoy => pedir(`GetSesionesMesCurso?start=${milis(hoy)}&end=${milis(mas(hoy, 180))}`).then(r => r.map(o => ({ id: o.id_sesion_lp, f: (o.fch_sesion_lp || '').slice(0, 10), t: o.dsc_sesion_tipo })).filter(s => s.f >= hoy));
+  const diasLejanos = (a, z) => pedir(`GetAgendasMesCurso?start=${milis(a) / 1000}&end=${milis(z) / 1000}`).then(r => [...new Set(r.map(o => (o.start || '').slice(0, 10)))].filter(d => d >= a && d <= z));
   const AGREGADO = /AGREGADO A UN EXPEDIENTE/i, ARCHIVO = /ARCHIVO/i;
   // Un expediente unificado sigue la suerte de su cabeza: se busca cuál es y qué pasó con ella.
   async function cabeza(e, mapa) {
@@ -419,7 +433,7 @@ window.CONFIG = {
     const reu = (await enTandas(habiles(INICIO, mas(hoy, 21)), reuniones, av('Reuniones de comisión'))).flat();
     await enTandas(exps.filter(e => !e.s && (viejos.has(e) || AGREGADO.test(e.e))), e => cabeza(e, mapa), av('Expedientes unificados'));
     exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
-    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
+    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO), aud = await audiencias();
     // Los que se votaron como ley ya están entre los demás.
     // De los de particulares anteriores quedan los que alguien hizo propios dentro del período.
     const previosP = deParticulares(antes).filter(e => !mapa.has(e.i)); let sinNotas = 0;
@@ -436,7 +450,7 @@ window.CONFIG = {
     if (sinGiro > (exps.length + aparte.length) * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
     [...exps, ...aparte].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
     const quedan = new Set([...exps, ...aparte].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
-    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, otros, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
+    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, otros, sesiones: ses, despachos: desp, reuniones: reu, audiencias: aud, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
@@ -450,17 +464,20 @@ window.CONFIG = {
     guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
   }
   async function novedades(base) {
-    const K = 'novedades-6', hoy = iso(new Date());
+    const K = 'novedades-7', hoy = iso(new Date());
     const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
     if (desde < mas(hoy, -500)) return { vieja: true };
     const autores = await pedir('GetDiputadosActivosNuevo?id_bloque='), set = new Set(base.propios), conocidos = new Set(base.sesiones.map(s => s.id));
-    const [crudos, propios, ses, desp, reu, pres] = await Promise.all([
+    const [crudos, propios, ses, desp, reu, pres, aud, conv, lejanas] = await Promise.all([
       enTandas(tramos(desde, hoy, 10), t => consulta(...t)).then(r => r.flat()),
       // Ubicación y estado al día de los expedientes propios.
       enTandas(autores.filter(l => set.has(l.id_legislador)), l => buscar(base.inicio, hoy, l.id_autor), null, 2).then(r => r.flat()),
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
-      reunionesDesde(desde, mas(hoy, 21), hoy), null
+      reunionesDesde(desde, mas(hoy, 21), hoy), null,
+      // Si falla el calendario, quedan las audiencias de la base y el resto de las novedades sigue.
+      audiencias().catch(() => null), convocadas(hoy).catch(() => []),
+      diasLejanos(mas(hoy, 22), mas(hoy, 180)).then(ds => enTandas(ds, reuniones)).then(r => r.flat()).catch(() => [])
     ]);
     const nuevos = conTipo(crudos), part = deParticulares(crudos), otros = deOtros(crudos), deBase = [...base.exps, ...(base.particulares || []), ...(base.otros || [])];
     await enTandas(part, async e => { const a = await adhesiones(e.i).catch(() => null); if (a) e.ad = a; });
@@ -484,7 +501,7 @@ window.CONFIG = {
     const vistos = await leer('giros') || {};
     await enTandas([...nuevos, ...part, ...otros].filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
     guardar('giros', Object.fromEntries([...nuevos, ...part, ...otros].filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
-    const d = { agr, nuevos, part, otros, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    const d = { agr, nuevos, part, otros, propios, ses, desp, reu: reu.concat(lejanas), aud, conv, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
     await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
@@ -498,6 +515,7 @@ window.CONFIG = {
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       B.reuniones = base.reuniones.filter(r => r[0] < nov.desde).concat(nov.reu);
+      if (nov.aud) B.audiencias = nov.aud; B.convocadas = nov.conv;
       if (nov.pres) B.asistencia = nov.pres; B.alDia = nov.fecha;
     }
     // Autorías que el sitio oficial dejó vacías; si algún día las carga, valen las suyas.
