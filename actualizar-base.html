@@ -263,7 +263,7 @@ window.CONFIG = {
     { sigla: 'Transf', nombre: 'Transformación', oficial: /transformaci/i },
     { sigla: 'VxM', nombre: 'Vamos por Más', oficial: /vamos por m/i },
     { sigla: 'LLA', nombre: 'La Libertad Avanza', oficial: /libertad avanza/i },
-    { sigla: 'OTRO', nombre: 'Ejecutivo, comunas y otros', oficial: null }
+    { sigla: 'OTRO', nombre: 'Ejecutivo, particulares y otros', oficial: null }
   ],
 
   // Reuniones que cuentan como una misma sesión: la del 5/11 continúa la del 29/10.
@@ -328,9 +328,12 @@ window.CONFIG = {
   const consulta = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`);
   const conTipo = r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente);
   const buscar = (...x) => consulta(...x).then(conTipo);
-  // Los de particulares entran como "hace consideraciones": no son ley, declaración ni resolución, y se guardan aparte.
-  const PARTICULAR = /^\d+-P-\d{4}$/;
-  const deParticulares = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: 'P' }));
+  // Los de particulares (-P-) y de escuelas (-E-) no son ley, declaración ni resolución: se guardan aparte, con quienes los hicieron propios.
+  const PARTICULAR = /^\d+-[PE]-\d{4}$/;
+  const deParticulares = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: /-P-/.test(o.nro_de_expediente) ? 'P' : 'E' }));
+  // El resto: informes de Auditoría, comunicaciones del Ejecutivo, notas de otros organismos e internos.
+  const deOtros = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && o.nro_de_expediente && !PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: 'O' }));
+  const SIN_TIPO = /^[PEO]$/;
   // Quién adhiere no figura en el casillero de adherentes sino en las notas del expediente: "Hace ppio. Dip. Tal", "Adh. Dip. Tal".
   const adhesiones = i => pedir('GetExpedienteAntecedentes?IdExpediente=' + i, 3, 'Listado').then(r => r.filter(o => /\bhace\s+(ppio|propio)\b|\badh\b|\badhiere\b/i.test(o.notas || '')).map(o => [
     o.notas.replace(/\bhace\s+(ppio|propio)\b/i, ' ').replace(/\badhiere\b(\s+al?\b)?/i, ' ').replace(/\badh\b/i, ' ').replace(/\b(el\s+)?proy(ecto)?\b/i, ' ').replace(/\b((el|la)\s+)?dip(utad[oa])?\b/i, ' ').replace(/[.,;:\-\s]+/g, ' ').trim(), aISO(o.fch_antecedente)
@@ -422,17 +425,18 @@ window.CONFIG = {
     const previosP = deParticulares(antes).filter(e => !mapa.has(e.i)); let sinNotas = 0;
     await enTandas(previosP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Particulares de ingresos anteriores'), 6);
     const particulares = [...new Map([...deParticulares(crudos).filter(e => !mapa.has(e.i)), ...previosP.filter(adheridoAhora)].map(e => [e.i, e])).values()];
-    await enTandas(particulares.filter(e => e.s), detalleSancion, av('Sanciones de particulares'));
-    await enTandas(particulares.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de particulares'));
+    const otros = [...new Map(deOtros(crudos).filter(e => !mapa.has(e.i)).map(e => [e.i, e])).values()], aparte = [...particulares, ...otros];
+    await enTandas(aparte.filter(e => e.s), detalleSancion, av('Sanciones de los demás expedientes'));
+    await enTandas(aparte.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de los demás expedientes'));
     const conP = [...particulares.filter(e => !e.ad), ...exps.filter(e => PARTICULAR.test(e.n))];
     await enTandas(conP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Adherentes de los de particulares'), 6);
     if (sinNotas > (conP.length + previosP.length) * 0.02) throw new Error('No se pudieron traer los adherentes de ' + sinNotas + ' expedientes');
     const comisiones = {}; let sinGiro = 0;
-    await enTandas(exps, async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
-    if (sinGiro > exps.length * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
-    [...exps, ...particulares].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
-    const quedan = new Set([...exps, ...particulares].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
-    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
+    await enTandas([...exps, ...aparte], async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
+    if (sinGiro > (exps.length + aparte.length) * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
+    [...exps, ...aparte].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
+    const quedan = new Set([...exps, ...aparte].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
+    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, otros, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
@@ -446,7 +450,7 @@ window.CONFIG = {
     guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
   }
   async function novedades(base) {
-    const K = 'novedades-5', hoy = iso(new Date());
+    const K = 'novedades-6', hoy = iso(new Date());
     const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
     if (desde < mas(hoy, -500)) return { vieja: true };
@@ -458,16 +462,16 @@ window.CONFIG = {
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
       reunionesDesde(desde, mas(hoy, 21), hoy), null
     ]);
-    const nuevos = conTipo(crudos), part = deParticulares(crudos);
+    const nuevos = conTipo(crudos), part = deParticulares(crudos), otros = deOtros(crudos), deBase = [...base.exps, ...(base.particulares || []), ...(base.otros || [])];
     await enTandas(part, async e => { const a = await adhesiones(e.i).catch(() => null); if (a) e.ad = a; });
     const asu = (await enTandas(ses, asuntos)).flat(), haySesion = ses.some(s => !conocidos.has(s.id));
     // Lo sancionado sin sesión conocida se consulta aparte, para no confundir primera lectura con ley.
     const dd = { ...base.despachos }; desp.forEach(x => { dd[x[0]] = x.slice(1); });
-    const con = new Set([...base.exps.filter(e => e.fs).map(e => e.i), ...ubicar(asu, dd).map(a => a.i)]);
-    await enTandas([...nuevos, ...propios].filter(e => e.s && !con.has(e.i)), e => detalleSancion(e).catch(() => {}));
+    const con = new Set([...deBase.filter(e => e.fs).map(e => e.i), ...ubicar(asu, dd).map(a => a.i)]);
+    await enTandas([...nuevos, ...propios, ...part, ...otros].filter(e => e.s && !con.has(e.i)), e => detalleSancion(e).catch(() => {}));
     // Unificados: los que recién aparecen como agregados y los que cuelgan de lo votado desde la base.
-    const viejos = new Map(base.exps.map(e => [e.i, e])), falta = e => { const k = (viejos.get(e.i) || {}).k; return !k || (k.s !== 1 && !viejos.has(k.i)); };
-    await enTandas([...nuevos, ...propios].filter(e => !e.s && AGREGADO.test(e.e) && falta(e)), e => cabeza(e, new Map()));
+    const viejos = new Map(deBase.map(e => [e.i, e])), falta = e => { const k = (viejos.get(e.i) || {}).k; return !k || (k.s !== 1 && !viejos.has(k.i)); };
+    await enTandas([...nuevos, ...propios, ...part, ...otros].filter(e => !e.s && AGREGADO.test(e.e) && falta(e)), e => cabeza(e, new Map()));
     const votados = [...new Set(ubicar(asu, dd).map(a => a.i))].filter(i => !(viejos.get(i) || {}).fs);
     const filas = (await enTandas(votados, i => pedir("GetExpedienteAgregados?IdExpediente=" + i).catch(() => []))).flat(), agr = filas.map(o => [o.agregado_id_expediente, o.id_expediente]);
     const agrNro = i => filas.filter(o => o.id_expediente === i).map(o => [o.agregado_id_expediente, o.agregado_nro_de_expediente]);
@@ -478,17 +482,17 @@ window.CONFIG = {
     await enTandas(previos.filter(e => e.t === 'L' && e.s), e => detalleSancion(e).catch(() => {}));
     // Los giros no se vuelven a pedir si ya se conocen.
     const vistos = await leer('giros') || {};
-    await enTandas(nuevos.filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
-    guardar('giros', Object.fromEntries(nuevos.filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
-    const d = { agr, nuevos, part, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    await enTandas([...nuevos, ...part, ...otros].filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
+    guardar('giros', Object.fromEntries([...nuevos, ...part, ...otros].filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
+    const d = { agr, nuevos, part, otros, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
     await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
 
   function unir(base, nov, planilla) {
-    const m = new Map([...base.exps, ...(base.particulares || [])].map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
+    const m = new Map([...base.exps, ...(base.particulares || []), ...(base.otros || [])].map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
     if (nov && !nov.vieja) {
-      [...nov.part, ...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, t: v.t === 'P' ? e.t : v.t, ad: e.ad || v.ad, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
+      [...nov.part, ...nov.otros, ...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, t: SIN_TIPO.test(v.t) ? e.t : v.t, ad: e.ad || v.ad, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
@@ -525,9 +529,9 @@ window.CONFIG = {
       if (h.i) { e.desp = e.desp || h.desp; e.z = h.z; e.reu = [...new Set([...e.reu, ...h.reu])]; }
     });
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
-    // Lo que ingresó antes del período queda solo si se votó dentro de él o, si es de un particular, si alguien lo hizo propio dentro de él.
-    B.exps = B.exps.filter(e => e.f >= INICIO || (e.t === 'P' && adheridoAhora(e)) || (e.s && (e.fs || '') >= INICIO));
-    B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.exps = B.exps.filter(e => e.t !== 'P');
+    // Lo que ingresó antes del período queda solo si se votó dentro de él o, si es de un particular o una escuela, si alguien lo hizo propio dentro de él.
+    B.exps = B.exps.filter(e => e.f >= INICIO || (/[PE]/.test(e.t) && adheridoAhora(e)) || (e.s && (e.fs || '') >= INICIO));
+    B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.otros = B.exps.filter(e => e.t === 'O'); B.exps = B.exps.filter(e => !SIN_TIPO.test(e.t));
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
     return B;

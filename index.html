@@ -403,7 +403,7 @@ window.CONFIG = {
     { sigla: 'Transf', nombre: 'Transformación', oficial: /transformaci/i },
     { sigla: 'VxM', nombre: 'Vamos por Más', oficial: /vamos por m/i },
     { sigla: 'LLA', nombre: 'La Libertad Avanza', oficial: /libertad avanza/i },
-    { sigla: 'OTRO', nombre: 'Ejecutivo, comunas y otros', oficial: null }
+    { sigla: 'OTRO', nombre: 'Ejecutivo, particulares y otros', oficial: null }
   ],
 
   // Reuniones que cuentan como una misma sesión: la del 5/11 continúa la del 29/10.
@@ -467,6 +467,13 @@ window.BANCAS = {
     { id: 'archivado', nombre: 'Archivado', ayuda: 'Pasó al archivo sin aprobarse.' }
   ];
   const TIPOS = { L: ['Ley', 'Leyes'], D: ['Declaración', 'Declaraciones'], R: ['Resolución', 'Resoluciones'] };
+  // Lo que ingresa sin ser ley, declaración ni resolución: se muestra en los listados generales, con su propio filtro.
+  const CLASES = { ...TIPOS, P: ['De particular', 'De particulares'], E: ['De escuela', 'De escuelas'], O: ['Informe u otro', 'Informes y otros'] };
+  // Autor de afuera de la Legislatura. El sistema oficial lo escribe "Apellido, Nombre", también cuando es un organismo.
+  function autorExterno(nro, an) {
+    const p = String(an || '').split(',').map(x => x.replace(/^[.\s]+|[.\s]+$/g, '')).filter(Boolean); if (!p.length) return '';
+    return titulo(/-P-/.test(nro) ? p.slice(0, 2).reverse().join(' ') : /-[A-Z]-/.test(nro) && !/-D-/.test(nro) ? p.join(' ') : p[0]).replace(/\bD\.\s?e\b/g, 'D.E').replace(/"\S/g, x => x.toUpperCase());
+  }
   const NIVELES = ['Muy baja', 'Baja', 'Media', 'Alta', 'Muy alta'];
 
   function leerCSV(texto) {
@@ -654,7 +661,7 @@ window.BANCAS = {
       .sort((a, b) => a.nombre.length - b.nombre.length)[0] || null;
   }
 
-  window.Datos = { norm, slug, titulo, ETAPAS, TIPOS, NIVELES, cargarPlanilla, cargarComposicion, siglaDe, bloque, comisionOficial, interpretar };
+  window.Datos = { norm, slug, titulo, ETAPAS, TIPOS, CLASES, autorExterno, NIVELES, cargarPlanilla, cargarComposicion, siglaDe, bloque, comisionOficial, interpretar };
 })();
 </script>
   <script>
@@ -763,9 +770,12 @@ window.BANCAS = {
   const consulta = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`);
   const conTipo = r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente);
   const buscar = (...x) => consulta(...x).then(conTipo);
-  // Los de particulares entran como "hace consideraciones": no son ley, declaración ni resolución, y se guardan aparte.
-  const PARTICULAR = /^\d+-P-\d{4}$/;
-  const deParticulares = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: 'P' }));
+  // Los de particulares (-P-) y de escuelas (-E-) no son ley, declaración ni resolución: se guardan aparte, con quienes los hicieron propios.
+  const PARTICULAR = /^\d+-[PE]-\d{4}$/;
+  const deParticulares = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: /-P-/.test(o.nro_de_expediente) ? 'P' : 'E' }));
+  // El resto: informes de Auditoría, comunicaciones del Ejecutivo, notas de otros organismos e internos.
+  const deOtros = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && o.nro_de_expediente && !PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: 'O' }));
+  const SIN_TIPO = /^[PEO]$/;
   // Quién adhiere no figura en el casillero de adherentes sino en las notas del expediente: "Hace ppio. Dip. Tal", "Adh. Dip. Tal".
   const adhesiones = i => pedir('GetExpedienteAntecedentes?IdExpediente=' + i, 3, 'Listado').then(r => r.filter(o => /\bhace\s+(ppio|propio)\b|\badh\b|\badhiere\b/i.test(o.notas || '')).map(o => [
     o.notas.replace(/\bhace\s+(ppio|propio)\b/i, ' ').replace(/\badhiere\b(\s+al?\b)?/i, ' ').replace(/\badh\b/i, ' ').replace(/\b(el\s+)?proy(ecto)?\b/i, ' ').replace(/\b((el|la)\s+)?dip(utad[oa])?\b/i, ' ').replace(/[.,;:\-\s]+/g, ' ').trim(), aISO(o.fch_antecedente)
@@ -857,17 +867,18 @@ window.BANCAS = {
     const previosP = deParticulares(antes).filter(e => !mapa.has(e.i)); let sinNotas = 0;
     await enTandas(previosP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Particulares de ingresos anteriores'), 6);
     const particulares = [...new Map([...deParticulares(crudos).filter(e => !mapa.has(e.i)), ...previosP.filter(adheridoAhora)].map(e => [e.i, e])).values()];
-    await enTandas(particulares.filter(e => e.s), detalleSancion, av('Sanciones de particulares'));
-    await enTandas(particulares.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de particulares'));
+    const otros = [...new Map(deOtros(crudos).filter(e => !mapa.has(e.i)).map(e => [e.i, e])).values()], aparte = [...particulares, ...otros];
+    await enTandas(aparte.filter(e => e.s), detalleSancion, av('Sanciones de los demás expedientes'));
+    await enTandas(aparte.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de los demás expedientes'));
     const conP = [...particulares.filter(e => !e.ad), ...exps.filter(e => PARTICULAR.test(e.n))];
     await enTandas(conP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Adherentes de los de particulares'), 6);
     if (sinNotas > (conP.length + previosP.length) * 0.02) throw new Error('No se pudieron traer los adherentes de ' + sinNotas + ' expedientes');
     const comisiones = {}; let sinGiro = 0;
-    await enTandas(exps, async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
-    if (sinGiro > exps.length * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
-    [...exps, ...particulares].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
-    const quedan = new Set([...exps, ...particulares].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
-    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
+    await enTandas([...exps, ...aparte], async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
+    if (sinGiro > (exps.length + aparte.length) * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
+    [...exps, ...aparte].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
+    const quedan = new Set([...exps, ...aparte].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
+    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, otros, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
@@ -881,7 +892,7 @@ window.BANCAS = {
     guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
   }
   async function novedades(base) {
-    const K = 'novedades-5', hoy = iso(new Date());
+    const K = 'novedades-6', hoy = iso(new Date());
     const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
     if (desde < mas(hoy, -500)) return { vieja: true };
@@ -893,16 +904,16 @@ window.BANCAS = {
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
       reunionesDesde(desde, mas(hoy, 21), hoy), null
     ]);
-    const nuevos = conTipo(crudos), part = deParticulares(crudos);
+    const nuevos = conTipo(crudos), part = deParticulares(crudos), otros = deOtros(crudos), deBase = [...base.exps, ...(base.particulares || []), ...(base.otros || [])];
     await enTandas(part, async e => { const a = await adhesiones(e.i).catch(() => null); if (a) e.ad = a; });
     const asu = (await enTandas(ses, asuntos)).flat(), haySesion = ses.some(s => !conocidos.has(s.id));
     // Lo sancionado sin sesión conocida se consulta aparte, para no confundir primera lectura con ley.
     const dd = { ...base.despachos }; desp.forEach(x => { dd[x[0]] = x.slice(1); });
-    const con = new Set([...base.exps.filter(e => e.fs).map(e => e.i), ...ubicar(asu, dd).map(a => a.i)]);
-    await enTandas([...nuevos, ...propios].filter(e => e.s && !con.has(e.i)), e => detalleSancion(e).catch(() => {}));
+    const con = new Set([...deBase.filter(e => e.fs).map(e => e.i), ...ubicar(asu, dd).map(a => a.i)]);
+    await enTandas([...nuevos, ...propios, ...part, ...otros].filter(e => e.s && !con.has(e.i)), e => detalleSancion(e).catch(() => {}));
     // Unificados: los que recién aparecen como agregados y los que cuelgan de lo votado desde la base.
-    const viejos = new Map(base.exps.map(e => [e.i, e])), falta = e => { const k = (viejos.get(e.i) || {}).k; return !k || (k.s !== 1 && !viejos.has(k.i)); };
-    await enTandas([...nuevos, ...propios].filter(e => !e.s && AGREGADO.test(e.e) && falta(e)), e => cabeza(e, new Map()));
+    const viejos = new Map(deBase.map(e => [e.i, e])), falta = e => { const k = (viejos.get(e.i) || {}).k; return !k || (k.s !== 1 && !viejos.has(k.i)); };
+    await enTandas([...nuevos, ...propios, ...part, ...otros].filter(e => !e.s && AGREGADO.test(e.e) && falta(e)), e => cabeza(e, new Map()));
     const votados = [...new Set(ubicar(asu, dd).map(a => a.i))].filter(i => !(viejos.get(i) || {}).fs);
     const filas = (await enTandas(votados, i => pedir("GetExpedienteAgregados?IdExpediente=" + i).catch(() => []))).flat(), agr = filas.map(o => [o.agregado_id_expediente, o.id_expediente]);
     const agrNro = i => filas.filter(o => o.id_expediente === i).map(o => [o.agregado_id_expediente, o.agregado_nro_de_expediente]);
@@ -913,17 +924,17 @@ window.BANCAS = {
     await enTandas(previos.filter(e => e.t === 'L' && e.s), e => detalleSancion(e).catch(() => {}));
     // Los giros no se vuelven a pedir si ya se conocen.
     const vistos = await leer('giros') || {};
-    await enTandas(nuevos.filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
-    guardar('giros', Object.fromEntries(nuevos.filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
-    const d = { agr, nuevos, part, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    await enTandas([...nuevos, ...part, ...otros].filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
+    guardar('giros', Object.fromEntries([...nuevos, ...part, ...otros].filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
+    const d = { agr, nuevos, part, otros, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
     await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
 
   function unir(base, nov, planilla) {
-    const m = new Map([...base.exps, ...(base.particulares || [])].map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
+    const m = new Map([...base.exps, ...(base.particulares || []), ...(base.otros || [])].map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
     if (nov && !nov.vieja) {
-      [...nov.part, ...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, t: v.t === 'P' ? e.t : v.t, ad: e.ad || v.ad, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
+      [...nov.part, ...nov.otros, ...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, t: SIN_TIPO.test(v.t) ? e.t : v.t, ad: e.ad || v.ad, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
@@ -960,9 +971,9 @@ window.BANCAS = {
       if (h.i) { e.desp = e.desp || h.desp; e.z = h.z; e.reu = [...new Set([...e.reu, ...h.reu])]; }
     });
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
-    // Lo que ingresó antes del período queda solo si se votó dentro de él o, si es de un particular, si alguien lo hizo propio dentro de él.
-    B.exps = B.exps.filter(e => e.f >= INICIO || (e.t === 'P' && adheridoAhora(e)) || (e.s && (e.fs || '') >= INICIO));
-    B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.exps = B.exps.filter(e => e.t !== 'P');
+    // Lo que ingresó antes del período queda solo si se votó dentro de él o, si es de un particular o una escuela, si alguien lo hizo propio dentro de él.
+    B.exps = B.exps.filter(e => e.f >= INICIO || (/[PE]/.test(e.t) && adheridoAhora(e)) || (e.s && (e.fs || '') >= INICIO));
+    B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.otros = B.exps.filter(e => e.t === 'O'); B.exps = B.exps.filter(e => !SIN_TIPO.test(e.t));
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
     return B;
@@ -977,7 +988,7 @@ window.BANCAS = {
 /* Vistas, navegación y filtros. */
 (function () {
   'use strict';
-  const { norm, slug, titulo, ETAPAS, TIPOS, NIVELES, siglaDe, bloque, comisionOficial } = Datos;
+  const { norm, slug, titulo, ETAPAS, CLASES: TIPOS, NIVELES, siglaDe, bloque, comisionOficial, autorExterno } = Datos;
   const { esc, MESES, nMes, hemiciclo, columnasMes, cruce, barras } = Graficos;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const main = $('#contenido'), ficha = $('#ficha');
@@ -1081,7 +1092,7 @@ window.BANCAS = {
   }
 
   /* ---------- Todos los proyectos ---------- */
-  // Un proyecto por cada expediente oficial de ley, declaración o resolución, con el análisis de la planilla cuando lo tiene.
+  // Una entrada por cada expediente oficial, sea o no ley, declaración o resolución, con el análisis de la planilla cuando lo tiene.
   const SIN_ANALISIS = { objeto: '', sensibilidad: '', nivel: -1, observaciones: '', firman: '', noFirman: '', items: [], reuniones: [], reunionesAsesores: [], audiencia: null };
   const oracion = s => { const t = String(s || 'Sin sumario').trim(); return t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase().replace(/\b(buenos aires|ciudad autónoma|gcaba|caba)\b/g, x => x.length < 6 ? x.toUpperCase() : x.replace(/(^|\s)\S/g, y => y.toUpperCase())) : t; };
   function armar() {
@@ -1091,10 +1102,13 @@ window.BANCAS = {
     const nom = id => { const l = E.comp.porId.get(id); return l ? l.clave : ''; };
     // Un mismo nombre escrito con y sin tilde es la misma persona.
     const formas = new Map(E.comp.legisladores.map(l => [norm(l.clave), l.clave])), unica = n => { const k = norm(n); if (!formas.has(k)) formas.set(k, n); return formas.get(k); };
-    const todos = of.exps.map(e => {
-      const p = E.porId.get(e.n), l = E.comp.porId.get(e.a), gs = (e.j || []).map(E.nomCom).filter(Boolean), d = e.e || '', f = Oficial.deISO(e.f);
+    // Las cuestiones de privilegio y otros internos no siempre traen el número de quien los firma.
+    const firmante = e => { const [a, n] = (e.an || '').split(','), l = e.t === 'O' && n && E.comp.porClave.get(norm(a)); return l && norm(l.nombre).split(' ')[0] === norm(n).trim().split(' ')[0] ? l : null; };
+    const I = CONFIG.inicioPeriodo, aparte = of.particulares.filter(e => /[PE]/.test(e.t) && (e.f >= I || (e.s && e.fs >= I)));
+    const todos = [...of.exps, ...aparte, ...of.otros].map(e => {
+      const p = E.porId.get(e.n), l = E.comp.porId.get(e.a) || firmante(e), gs = (e.j || []).map(E.nomCom).filter(Boolean), d = e.e || '', f = Oficial.deISO(e.f);
       const v = { ...SIN_ANALISIS, ...p, id: e.n, ana: !!p, t: e.t, tipo: TIPOS[e.t][0], fecha: f, mes: e.f.slice(0, 7), anio: e.n.slice(-4), numero: parseInt(e.n, 10), ing: e.f >= CONFIG.inicioPeriodo, fs: e.s ? e.fs || '' : '', ns: e.ns || '',
-        sumario: p && p.sumario || oracion(e.x), autor: l ? l.clave : p && p.autor || (e.an ? titulo(e.an.split(',')[0]) : 'Sin autor informado'), bloque: l ? l.sigla : (CONFIG.exIntegrantes || {})[e.a] || p && p.bloque || 'OTRO',
+        sumario: p && p.sumario || oracion(e.x), autor: l ? l.clave : p && p.autor || (autorExterno(e.n, e.an) || 'Sin autor informado'), bloque: l ? l.sigla : (CONFIG.exIntegrantes || {})[e.a] || p && p.bloque || 'OTRO',
         coautores: (e.c || []).map(nom).filter(Boolean), comision: gs[0] || p && p.comision || '', giros: gs.length ? gs.slice(1) : p ? p.giros : [], arrastre: arrastre(e),
         etapa: e.s === 1 ? 4 : e.s === 2 ? 3 : e.z ? 5 : Math.max(e.desp || /DESPACHO/i.test(d) ? 2 : /DICTAMEN GENERADO/i.test(d) ? 1 : 0, p ? Math.min(p.etapa, 2) : 0) };
       if (p && !v.coautores.length) v.coautores = p.coautores.map(unica);
@@ -1140,6 +1154,8 @@ window.BANCAS = {
   const CORTO = ['En comisión', 'Dictamen', 'Despacho', '1ª lectura', 'Aprobado', 'Archivado'];
   // Botones para ver todo junto o un solo tipo de proyecto.
   const pestanasTipo = (arr, tipo) => `<div class="pestanas" role="group" aria-label="Tipo de proyecto">${[['', 'Todos'], ...Object.entries(TIPOS).map(([k, t]) => [k, t[1]])].map(([k, n]) => `<button type="button" data-tipo="${k}" aria-pressed="${(tipo || '') === k}">${n} <b>${arr.filter(p => !k || p.t === k).length.toLocaleString('es-AR')}</b></button>`).join('')}</div>`;
+  const alElegirTipo = (cont, f) => $$('[data-tipo]', cont).forEach(b => b.onclick = () => { const y = scrollY; f(b.dataset.tipo); scrollTo(0, y); $(`[data-tipo="${b.dataset.tipo}"]`, cont).focus({ preventScroll: true }); });
+  const tipoValido = t => TIPOS[t] ? t : '', deTipo = (arr, t) => arr.filter(p => !t || p.t === t);
   // Se parte siempre del total; cada botón deja una sola etapa.
   const pestanasEtapa = (arr, etapa) => `<div class="pestanas" role="group" aria-label="Etapa">${[['', 'Todas las etapas', arr.length], ...ETAPAS.map((e, i) => [e.id, e.nombre, arr.filter(p => p.etapa === i).length])].filter(x => x[2] || x[0] === etapa || !x[0]).map(([k, n, c]) => `<button type="button" data-etapa="${k}" aria-pressed="${etapa === k}">${n} <b>${c.toLocaleString('es-AR')}</b></button>`).join('')}</div>`;
   const etapaValida = e => ETAPAS.some(x => x.id === e) ? e : '', enEtapa = (arr, etapa) => arr.filter(p => !etapa || ETAPAS[p.etapa].id === etapa);
@@ -1154,8 +1170,8 @@ window.BANCAS = {
       <section class="portada">
         <div class="huella" aria-hidden="true"></div>
         <div class="portada-texto">
-          <h1><span>${ing.length.toLocaleString('es-AR')} proyectos</span> <span class="fino">ingresados</span> <span class="lima">${desdeCuando()}</span></h1>
-          <p class="bajada">${plural(de('L'), 'es de ley', 'son de ley')}, ${de('D').toLocaleString('es-AR')} de declaración y ${de('R').toLocaleString('es-AR')} de resolución, de todos los bloques. Ya se aprobaron ${ing.filter(p => p.etapa === 4).length.toLocaleString('es-AR')}.</p>
+          <h1><span>${ing.length.toLocaleString('es-AR')} expedientes</span> <span class="fino">ingresados</span> <span class="lima">${desdeCuando()}</span></h1>
+          <p class="bajada">${plural(de('L'), 'es de ley', 'son de ley')}, ${de('D').toLocaleString('es-AR')} de declaración y ${de('R').toLocaleString('es-AR')} de resolución. Además hay <a href="${enlaceA({ tipo: 'P', ing: '1' })}">${de('P').toLocaleString('es-AR')} de particulares</a>, <a href="${enlaceA({ tipo: 'E', ing: '1' })}">${de('E').toLocaleString('es-AR')} de escuelas</a> y <a href="${enlaceA({ tipo: 'O', ing: '1' })}">${de('O').toLocaleString('es-AR')} informes y otros</a>. Ya se aprobaron ${ing.filter(p => p.etapa === 4).length.toLocaleString('es-AR')}.</p>
           <form id="buscar-portada" role="search"><input type="search" name="q" placeholder="Tema, expediente o legislador" aria-label="Buscar proyectos"><button type="submit">Buscar</button></form>
           <p class="ideas">Probá con ${['alquileres', 'monopatines', 'basura', 'inteligencia artificial'].map(t => `<a href="${enlaceA({ q: t })}">${t}</a>`).join(' ')}</p>
         </div>
@@ -1166,28 +1182,28 @@ window.BANCAS = {
       </section>
       <div id="novedades"></div>
       <section class="hoja dos resumen">
-        <div>${cabecera('Qué se presentó y en qué quedó')}${cruce({ filas: tipos, columnas: ETAPAS.map((e, i) => ({ id: e.id, nombre: CORTO[i], largo: e.nombre })), valor: (t, e) => P.filter(p => p.t === t && ETAPAS[p.etapa].id === e).length, enlaceCelda: (t, e) => enlaceA({ tipo: t, etapa: e }), enlaceFila: t => enlaceA({ tipo: t }), esquina: 'Tipo', unidad: 'proyectos' })}</div>
-        <div>${cabecera('Qué presenta cada bloque')}${cruce({ filas: cols.map(c => ({ id: c.id, nombre: c.largo || c.nombre })), columnas: tipos, valor: (b, t) => P.filter(p => p.bloque === b && p.t === t).length, enlaceCelda: (b, t) => enlaceA({ bloque: b, tipo: t }), enlaceFila: b => enlaceA({ bloque: b }), esquina: 'Bloque', unidad: 'proyectos' })}</div>
+        <div>${cabecera('Qué se presentó y en qué quedó')}${cruce({ filas: tipos, columnas: ETAPAS.map((e, i) => ({ id: e.id, nombre: CORTO[i], largo: e.nombre })), valor: (t, e) => P.filter(p => p.t === t && ETAPAS[p.etapa].id === e).length, enlaceCelda: (t, e) => enlaceA({ tipo: t, etapa: e }), enlaceFila: t => enlaceA({ tipo: t }), esquina: 'Tipo', unidad: 'expedientes' })}</div>
+        <div>${cabecera('Qué presenta cada bloque')}${cruce({ filas: cols.map(c => ({ id: c.id, nombre: c.largo || c.nombre })), columnas: tipos, valor: (b, t) => P.filter(p => p.bloque === b && p.t === t).length, enlaceCelda: (b, t) => enlaceA({ bloque: b, tipo: t }), enlaceFila: b => enlaceA({ bloque: b }), esquina: 'Bloque', unidad: 'expedientes' })}</div>
       </section>
       <section class="hoja" id="detalle"></section>`;
     let etapa = etapaValida(q.etapa);
     // Lo que sigue responde al tipo elegido; se rehace solo esa parte.
     const detalle = tipo => {
       const T = P.filter(p => !tipo || p.t === tipo), con = x => enlaceA({ tipo, ...x }), et = ETAPAS.slice(0, 5).map((e, i) => ({ ...e, n: T.filter(p => p.etapa === i).length })), maxE = Math.max(1, ...et.map(e => e.n));
-      const arch = T.filter(p => p.etapa === 5).length, previos = T.filter(p => !p.ing).length, leyes = !tipo || tipo === 'L', an = T.filter(p => p.ana);
+      const arch = T.filter(p => p.etapa === 5).length, previos = T.filter(p => !p.ing).length, leyes = !tipo || tipo === 'L', aparte = /[PEO]/.test(tipo), an = T.filter(p => p.ana);
       const normas = new Set(P.filter(p => p.etapa === 4 && /^\d{4,5}$/.test(p.ns)).map(p => p.ns)).size;
 
       $('#detalle').innerHTML = `${pestanasTipo(P, tipo)}
-        ${cabecera('En qué etapa están', `${arch ? `Hay además <a href="${con({ etapa: 'archivado' })}">${plural(arch, 'archivado', 'archivados')}</a>. ` : ''}${previos ? `Se suman ${previos} de ingreso anterior que se votaron ${desdeCuando()}; cada lista los señala. ` : ''}${leyes && normas ? `Se sancionaron ${normas} leyes: son menos que los ${T.filter(p => p.t === 'L' && p.etapa === 4).length} proyectos de ley aprobados porque varios se unificaron. ` : ''}${leyes ? 'Primera lectura es una aprobación inicial: todavía no es ley.' : 'Las declaraciones y resoluciones se aprueban en una sola votación.'}`)}
+        ${cabecera('En qué etapa están', `${arch ? `Hay además <a href="${con({ etapa: 'archivado' })}">${plural(arch, 'archivado', 'archivados')}</a>. ` : ''}${previos ? `Se suman ${previos} de ingreso anterior que se votaron ${desdeCuando()}; cada lista los señala. ` : ''}${leyes && normas ? `Se sancionaron ${normas} leyes: son menos que los ${T.filter(p => p.t === 'L' && p.etapa === 4).length} proyectos de ley aprobados porque varios se unificaron. ` : ''}${leyes ? 'Primera lectura es una aprobación inicial: todavía no es ley.' : aparte ? 'No son proyectos de ley, declaración ni resolución.' : 'Las declaraciones y resoluciones se aprueban en una sola votación.'}`)}
         <ol class="recorrido">${et.map((e, i) => `<li><a href="${con({ etapa: e.id })}" title="${esc(e.ayuda)}">${cuadros(i + 1, 5, 'Paso ' + (i + 1) + ' de 5')}<b>${e.n.toLocaleString('es-AR')}</b><span>${e.nombre}</span><i><u style="width:${(e.n / maxE * 100).toFixed(1)}%"></u></i><small>${e.ayuda}</small></a></li>`).join('')}</ol>
-        <div class="tramo">${cabecera('Quién presenta y dónde se discute', `Proyectos por comisión cabecera y bloque de autoría. ${sueltos ? `Otros ${sueltos} no tienen comisión asignada. ` : ''}<a href="#/comisiones">Ver todas las comisiones</a>`)}
+        <div class="tramo">${cabecera('Quién presenta y dónde se discute', `Expedientes por comisión cabecera y bloque de autoría. ${sueltos ? `Otros ${sueltos} no tienen comisión asignada. ` : ''}<a href="#/comisiones">Ver todas las comisiones</a>`)}
         <div id="por-comision"></div></div>
         <div class="tramo dos"><div>${cabecera('Cuándo ingresaron')}${columnasMes(T.filter(p => p.ing), m => con({ mes: m }))}</div>
           ${leyes ? `<div>${cabecera('Sensibilidad política', `En las ${an.length} leyes que analizó el equipo.`)}
           ${barras(NIVELES.map((n, i) => ({ nombre: n, n: an.filter(p => p.nivel === i).length, href: con({ sens: String(i) }) })).reverse().filter(x => x.n))}</div>` : ''}</div>`;
       const porComision = () => {
         const C = T.filter(p => p.comision), X = enEtapa(C, etapa), c = $('#por-comision');
-        c.innerHTML = pestanasEtapa(C, etapa) + (X.length ? cruce({ filas: ordenar(contar(X, p => p.comision)).map(([k]) => ({ id: k, nombre: titulo(k) })), columnas: cols, valor: (k, b) => X.filter(p => p.comision === k && p.bloque === b).length, enlaceCelda: (k, b) => con({ comision: k, bloque: b, etapa }), enlaceFila: k => esc(ruta('comision/' + slug(titulo(k)), { etapa })), esquina: 'Comisión', unidad: 'proyectos' }) : '<p class="vacio">No hay proyectos de este tipo en esa etapa.</p>');
+        c.innerHTML = pestanasEtapa(C, etapa) + (X.length ? cruce({ filas: ordenar(contar(X, p => p.comision)).map(([k]) => ({ id: k, nombre: titulo(k) })), columnas: cols, valor: (k, b) => X.filter(p => p.comision === k && p.bloque === b).length, enlaceCelda: (k, b) => con({ comision: k, bloque: b, etapa }), enlaceFila: k => esc(ruta('comision/' + slug(titulo(k)), { etapa })), esquina: 'Comisión', unidad: 'expedientes' }) : '<p class="vacio">No hay expedientes de este tipo en esa etapa.</p>');
         alElegirEtapa(c, e => { etapa = e; App.fijar(ruta('', { tipo, etapa })); porComision(); });
       };
       porComision();
@@ -1208,7 +1224,7 @@ window.BANCAS = {
 
   /* Compara contra la última vez que esta persona marcó todo como visto, en este navegador. */
   function calcularNovedades() {
-    const K = 'cyd-visto-2', actual = Object.fromEntries(E.proyectos.map(p => [p.id, p.etapa])); let antes = null;
+    const K = 'cyd-visto-3', actual = Object.fromEntries(E.proyectos.map(p => [p.id, p.etapa])); let antes = null;
     try { antes = JSON.parse(localStorage.getItem(K)); } catch (e) { /* dañado */ }
     const guardar = () => { try { localStorage.setItem(K, JSON.stringify(actual)); } catch (e) { /* sin espacio */ } };
     if (!antes) { guardar(); E.novedades = null; return; }
@@ -1229,7 +1245,7 @@ window.BANCAS = {
     etapa: { n: 'Etapa', op: () => ETAPAS.map(e => [e.id, e.nombre]), ok: (p, v) => ETAPAS[p.etapa].id === v },
     comision: { n: 'Comisión', op: () => ordenar(contar(E.proyectos, p => [p.comision, ...p.giros])).map(([k]) => [k, titulo(k)]).sort((a, b) => a[1].localeCompare(b[1], 'es')), ok: (p, v, q) => p.comision === v || (q.giros === '1' && p.giros.includes(v)) },
     bloque: { n: 'Bloque', op: () => [...new Set(E.proyectos.map(p => p.bloque))].map(s => [s, bloque(s).nombre]), ok: (p, v) => p.bloque === v },
-    autor: { n: 'Autor/a o coautor/a', op: () => [...contar(E.proyectos, p => [p.autor, ...p.coautores]).keys()].sort((a, b) => a.localeCompare(b, 'es')).map(k => [k, k]), ok: (p, v) => p.autor === v || p.coautores.includes(v) },
+    autor: { n: 'Autor/a o coautor/a', op: () => [...contar(E.proyectos.filter(p => !/[PE]/.test(p.t)), p => [p.autor, ...p.coautores]).keys()].sort((a, b) => a.localeCompare(b, 'es')).map(k => [k, k]), ok: (p, v) => p.autor === v || p.coautores.includes(v) },
     sens: { n: 'Sensibilidad política', op: () => NIVELES.map((x, i) => [String(i), x]).reverse().concat([['-1', 'Sin nivel indicado']]), ok: (p, v) => p.ana && String(p.nivel) === v },
     sesion: { n: 'Sesión en que se votó', op: () => [...new Set(E.proyectos.map(p => p.fs).filter(Boolean))].sort().reverse().map(f => [f, fmt(Oficial.deISO(f))]), ok: (p, v) => p.fs === v },
 
@@ -1262,7 +1278,7 @@ window.BANCAS = {
     const pintar = () => {
       actuales = filtrar(q); const w = palabrasDe(q);
       const ap = actuales.filter(p => p.etapa === 4).length;
-      $('#cuenta').innerHTML = `<b>${actuales.length.toLocaleString('es-AR')}</b> ${actuales.length === 1 ? 'proyecto' : 'proyectos'}${ap && ap < actuales.length ? `, ${plural(ap, 'aprobado', 'aprobados')}` : ''}`;
+      $('#cuenta').innerHTML = `<b>${actuales.length.toLocaleString('es-AR')}</b> ${actuales.length === 1 ? 'expediente' : 'expedientes'}${ap && ap < actuales.length ? `, ${plural(ap, 'aprobado', 'aprobados')}` : ''}`;
       // Cuántos hay de cada tipo con el resto de los filtros puestos.
       $('#por-tipo').innerHTML = pestanasTipo(filtrar({ ...q, tipo: '' }), q.tipo);
       $$('#por-tipo button').forEach(b => b.onclick = () => { $('#filtros [name=tipo]').value = b.dataset.tipo; cambiar('tipo', b.dataset.tipo); $(`#por-tipo [data-tipo="${b.dataset.tipo}"]`).focus({ preventScroll: true }); });
@@ -1353,16 +1369,17 @@ window.BANCAS = {
   const ORDEN_CARGO = c => /^presid/i.test(c) ? 0 : /^vice/i.test(c) ? 1 + (+(/\d/.exec(c) || [0])[0]) : 9;
   function vistaComisiones(_, q) {
     const cs = comisiones(), todos = E.proyectos.filter(p => p.comision);
-    main.innerHTML = `<section class="hoja">${cabecera('Comisiones', plural(cs.length, 'comisión o junta', 'comisiones y juntas') + '. Se cuentan todos los proyectos que tuvieron a cada una como cabecera, también los ya aprobados. Elegí una etapa para ver solo esos.').replace(/h2/g, 'h1')}<div id="lista-comisiones"></div></section>`;
-    const cont = $('#lista-comisiones'), pintar = etapa => {
-      const X = enEtapa(todos, etapa), L = cs.map(c => ({ c, T: X.filter(p => c.planilla && p.comision === c.planilla) })).sort((a, b) => b.T.length - a.T.length || a.c.nombre.localeCompare(b.c.nombre, 'es')), max = Math.max(1, ...L.map(x => x.T.length));
-      cont.innerHTML = `${pestanasEtapa(todos, etapa)}<ul class="comisiones">${L.map(({ c, T }) => {
+    main.innerHTML = `<section class="hoja">${cabecera('Comisiones', plural(cs.length, 'comisión o junta', 'comisiones y juntas') + '. Se cuentan todos los expedientes que tuvieron a cada una como cabecera, también los ya aprobados. Elegí un tipo o una etapa para ver solo esos.').replace(/h2/g, 'h1')}<div id="lista-comisiones"></div></section>`;
+    const cont = $('#lista-comisiones'), pintar = (tipo, etapa) => {
+      const del = deTipo(todos, tipo), X = enEtapa(del, etapa), L = cs.map(c => ({ c, T: X.filter(p => c.planilla && p.comision === c.planilla) })).sort((a, b) => b.T.length - a.T.length || a.c.nombre.localeCompare(b.c.nombre, 'es')), max = Math.max(1, ...L.map(x => x.T.length));
+      cont.innerHTML = `${pestanasTipo(todos, tipo)}${pestanasEtapa(del, etapa)}<ul class="comisiones">${L.map(({ c, T }) => {
         const pre = c.oficial && c.oficial.integrantes.find(i => /^presid/i.test(i.cargo)), nt = Object.entries(TIPOS).map(([k, t]) => [T.filter(p => p.t === k).length, t]).filter(x => x[0]), ne = ETAPAS.map((e, i) => [T.filter(p => p.etapa === i).length, e.nombre]).filter(x => x[0]);
-        return `<li><a href="${esc(ruta('comision/' + c.slug, { etapa }))}"><h2>${esc(c.nombre)}</h2><b>${T.length}</b><i><u style="width:${(T.length / max * 100).toFixed(1)}%"></u></i><p>${pre ? `Preside ${esc(pre.nombre + ' ' + pre.apellido)}, ${esc(siglaDe(pre.bloque))}` : 'Sin presidencia informada'}</p>${T.length ? `<p>${nt.map(([n, t]) => plural(n, t[0], t[1]).toLowerCase()).join(', ')}</p>${etapa ? '' : `<p><strong>${ne.map(([n, e]) => (n === 1 || !/ado$/.test(e) ? n + ' ' + e : n + ' ' + e + 's').toLowerCase()).join(', ')}</strong></p>`}` : ''}</a></li>`;
+        return `<li><a href="${esc(ruta('comision/' + c.slug, { tipo, etapa }))}"><h2>${esc(c.nombre)}</h2><b>${T.length}</b><i><u style="width:${(T.length / max * 100).toFixed(1)}%"></u></i><p>${pre ? `Preside ${esc(pre.nombre + ' ' + pre.apellido)}, ${esc(siglaDe(pre.bloque))}` : 'Sin presidencia informada'}</p>${T.length ? `<p>${nt.map(([n, t]) => plural(n, t[0], t[1]).toLowerCase()).join(', ')}</p>${etapa ? '' : `<p><strong>${ne.map(([n, e]) => (n === 1 || !/ado$/.test(e) ? n + ' ' + e : n + ' ' + e + 's').toLowerCase()).join(', ')}</strong></p>`}` : ''}</a></li>`;
       }).join('')}</ul>`;
-      alElegirEtapa(cont, e => { App.fijar(ruta('comisiones', { etapa: e })); pintar(e); });
+      const ir = (tipo, etapa) => { App.fijar(ruta('comisiones', { tipo, etapa })); pintar(tipo, etapa); };
+      alElegirTipo(cont, t => ir(t, etapa)); alElegirEtapa(cont, e => ir(tipo, e));
     };
-    pintar(etapaValida(q.etapa));
+    pintar(tipoValido(q.tipo), etapaValida(q.etapa));
   }
   function vistaComision(s, q) {
     const c = comisiones().find(x => x.slug === s); if (!c) return noEncontrado('esa comisión', '#/comisiones', 'Ver todas las comisiones');
@@ -1373,19 +1390,20 @@ window.BANCAS = {
         ${integ.length ? `<ul class="integrantes">${integ.map(i => { const l = E.comp.porId.get(i.id) || { ...i, clave: i.apellido }; return `<li><a href="#/legislador/${encodeURIComponent(l.clave)}">${foto(l)}<span><b>${esc(i.nombre + ' ' + i.apellido)}</b><small>${esc([i.cargo, siglaDe(i.bloque)].filter(Boolean).join(', '))}</small></span></a></li>`; }).join('')}</ul>` : '<p>La Legislatura no informa integrantes.</p>'}</div>
       <div>${P.length ? `<h3 class="sub">Proyectos por tipo</h3>${barras(Object.entries(TIPOS).map(([k, t]) => ({ nombre: t[1], n: P.filter(p => p.t === k).length, href: enlaceA({ comision: c.planilla, tipo: k }) })).filter(x => x.n))}<h3 class="sub">Proyectos por etapa</h3>${barras(ETAPAS.map((e, i) => ({ nombre: e.nombre, n: P.filter(p => p.etapa === i).length, href: enlaceA({ comision: c.planilla, etapa: e.id }) })).filter(x => x.n))}<h3 class="sub">Proyectos por bloque</h3>${barras(ordenar(contar(P, p => p.bloque)).map(([k, n]) => ({ nombre: bloque(k).nombre, n, href: enlaceA({ comision: c.planilla, bloque: k }) })))}` : ''}
         ${o ? `<h3 class="sub">Contacto y competencia</h3><p>${[o.director && 'Dirección: ' + esc(o.director), o.telefono && esc(o.telefono), /^[^\s@]+@[^\s@]+$/.test(o.email) && `<a href="mailto:${esc(o.email)}">${esc(o.email)}</a>`].filter(Boolean).join('<br>')}</p><details><summary>De qué se ocupa</summary><p>${esc(o.competencia)}</p></details>` : ''}</div></div></section>
-      ${P.length || G.length ? `<section class="hoja">${cabecera('Proyectos con cabecera acá', `${plural(P.length, 'proyecto', 'proyectos')}. Otros ${G.length} llegan por giro. <a href="${enlaceA({ comision: c.planilla, giros: '1' })}">Ver y filtrar todos</a>.`)}<div id="etapas-comision"></div><div id="res"></div></section>` : ''}`;
-    const listar = etapa => {
-      const c = $('#etapas-comision'), X = enEtapa(P, etapa).sort(ORDEN.reciente[1]); c.innerHTML = pestanasEtapa(P, etapa);
-      if (X.length) listado($('#res'), X); else $('#res').innerHTML = '<p class="vacio">No hay proyectos de esta comisión en esa etapa.</p>';
-      alElegirEtapa(c, e => { App.fijar(ruta('comision/' + s, { etapa: e })); listar(e); });
+      ${P.length || G.length ? `<section class="hoja">${cabecera('Expedientes con cabecera acá', `${plural(P.length, 'expediente', 'expedientes')}. Otros ${G.length} llegan por giro. <a href="${enlaceA({ comision: c.planilla, giros: '1' })}">Ver y filtrar todos</a>.`)}<div id="etapas-comision"></div><div id="res"></div></section>` : ''}`;
+    const listar = (tipo, etapa) => {
+      const c = $('#etapas-comision'), del = deTipo(P, tipo), X = enEtapa(del, etapa).sort(ORDEN.reciente[1]); c.innerHTML = pestanasTipo(P, tipo) + pestanasEtapa(del, etapa);
+      if (X.length) listado($('#res'), X); else $('#res').innerHTML = '<p class="vacio">No hay expedientes de esta comisión con esa combinación.</p>';
+      const ir = (tipo, etapa) => { App.fijar(ruta('comision/' + s, { tipo, etapa })); listar(tipo, etapa); };
+      alElegirTipo(c, t => ir(t, etapa)); alElegirEtapa(c, e => ir(tipo, e));
     };
-    if (P.length) listar(etapaValida(q.etapa));
+    if (P.length) listar(tipoValido(q.tipo), etapaValida(q.etapa));
   }
 
   /* ---------- Legisladores ---------- */
   const volver = (h, t) => `<a class="volver" href="${h}">Volver a ${t}</a>`;
   function vistaLegisladores() {
-    const nA = contar(E.proyectos, p => p.autor), de = E.of.exps.filter(e => e.f >= CONFIG.inicioPeriodo), nP = contar(de, e => e.a), nS = contar(E.of.exps.filter(e => e.s === 1 && e.fs >= CONFIG.inicioPeriodo), e => e.a);
+    const nA = contar(E.proyectos.filter(p => !/[PE]/.test(p.t)), p => p.autor), de = E.of.exps.filter(e => e.f >= CONFIG.inicioPeriodo), nP = contar(de, e => e.a), nS = contar(E.of.exps.filter(e => e.s === 1 && e.fs >= CONFIG.inicioPeriodo), e => e.a);
     const otros = ordenar(nA).filter(([k]) => !legislador(k));
     main.innerHTML = `<section class="hoja">${cabecera('Legisladores', `${E.comp.legisladores.length} bancas en ${E.comp.bloques.length} bloques. ${E.comp.enVivo ? 'Datos oficiales de la Legislatura' : 'Copia de respaldo'} al ${E.comp.fecha.split('-').reverse().join('/')}. Los proyectos se cuentan por autoría, de todo tipo, desde enero de ${CONFIG.inicioPeriodo.slice(0, 4)}.`).replace(/h2/g, 'h1')}
       <div class="buscador"><input type="search" id="ql" placeholder="Filtrar por nombre o bloque" aria-label="Filtrar legisladores"></div>
@@ -1538,7 +1556,7 @@ window.BANCAS = {
 (function () {
   'use strict';
   const { E, adherentes, persona, arrastre, oracion, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales } = window.App;
-  const { esc, MESES, barras } = Graficos, { norm, titulo, siglaDe, bloque, TIPOS } = Datos;
+  const { esc, MESES, barras } = Graficos, { norm, titulo, siglaDe, bloque, TIPOS, CLASES, autorExterno } = Datos;
   const PROPIO = CONFIG.bloquePropio;
   const fecha = s => s ? fmt(Oficial.deISO(s)) : '';
   const cap = s => titulo(s).replace(/\bBank\b/, 'BANK');
@@ -1684,15 +1702,15 @@ window.BANCAS = {
     lista($('#movs'), [...a].sort(ORD.mov[1]).slice(0, 5), [], true); alCambiar(q, 'bloque');
   }
   const nomId = id => { const l = E.comp.porId.get(id); return l ? l.apellido : ''; };
-  const autorDe = e => nomId(e.a) || (e.an ? Oficial.PARTICULAR.test(e.n) ? titulo(e.an.split(',').slice(0, 2).reverse().join(' ').trim()) : titulo(e.an.split(',')[0]) : 'Autor/a sin banca actual');
+  const autorDe = e => nomId(e.a) || (autorExterno(e.n, e.an) || 'Autor/a sin banca actual');
 
-  // Proyectos de particulares que alguien del bloque hizo propios. Van aparte: no los presentó el bloque.
+  // Expedientes de particulares y de escuelas que alguien del bloque hizo propios. Van aparte: no los presentó el bloque.
   function hechosPropios(cont, P, r) {
     const del = (e, l) => e.adh.some(a => a.id === l.id && en(a.f, r)), T = E.of.particulares.filter(e => P.some(l => del(e, l)));
     const ult = e => e.adh.filter(a => a.sigla === PROPIO).map(a => a.f).sort().pop(), con = P.map(l => [l, T.filter(e => del(e, l)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
     const pintar = id => {
       const a = T.filter(e => !id || e.adh.some(x => x.id === id && en(x.f, r))).sort((x, y) => ult(y).localeCompare(ult(x)));
-      cont.innerHTML = `${cabecera('Hechos propios', 'Expedientes de particulares a los que adhirió alguien del bloque. No suman en los presentados. Primero, las adhesiones más recientes.')}${T.length ? `<div class="pestanas" role="group" aria-label="Quién adhirió">${[['', 'Todo el bloque', T.length], ...con.map(([l, n]) => [l.id, l.apellido, n])].map(([k, n, c]) => `<button type="button" data-adh="${k}" aria-pressed="${k === id}">${esc(n)} <b>${c}</b></button>`).join('')}</div><div class="lista-hp"></div>` : '<p class="vacio">Nadie del bloque hizo propio un expediente en este período.</p>'}`;
+      cont.innerHTML = `${cabecera('Hechos propios', 'Expedientes de particulares y de escuelas a los que adhirió alguien del bloque. No suman en los presentados. Primero, las adhesiones más recientes.')}${T.length ? `<div class="pestanas" role="group" aria-label="Quién adhirió">${[['', 'Todo el bloque', T.length], ...con.map(([l, n]) => [l.id, l.apellido, n])].map(([k, n, c]) => `<button type="button" data-adh="${k}" aria-pressed="${k === id}">${esc(n)} <b>${c}</b></button>`).join('')}</div><div class="lista-hp"></div>` : '<p class="vacio">Nadie del bloque hizo propio un expediente en este período.</p>'}`;
       if (T.length) lista($('.lista-hp', cont), a, []);
       $$('[data-adh]', cont).forEach(b => b.onclick = () => { pintar(b.dataset.adh); $(`[data-adh="${b.dataset.adh}"]`, cont).focus({ preventScroll: true }); });
     };
@@ -1729,8 +1747,8 @@ window.BANCAS = {
     const k = estadoDe(e), otros = e.c.map(nomId).filter(Boolean);
     return `<li><a class="proyecto" href="#/proyecto/${esc(e.n)}"><span class="exp">${resaltar(e.n, w)}<small>${fecha(e.f)}</small></span>
       <span class="cuerpo"><strong>${resaltar(objeto(e) || oracion(e.x), w)}</strong>${objeto(e) ? `<small>${resaltar(e.x || '', w)}</small>` : ''}${adhierenHTML(e)}</span>
-      <span class="meta"><b>${resaltar(autorDe(e), w)}</b><i>${Oficial.PARTICULAR.test(e.n) ? 'particular' : otros.length ? 'con ' + (otros.length > 2 ? otros.slice(0, 2).map(esc).join(', ') + ' y ' + (otros.length - 2) + ' más' : otros.map(esc).join(' y ')) : 'sin coautores'}</i></span>
-      <span class="marcas"><span class="sens">${TIPOS[e.t] ? TIPOS[e.t][0] : 'De particulares'}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${arrastre(e) ? `<span class="previo">${esc(arrastre(e))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
+      <span class="meta"><b>${resaltar(autorDe(e), w)}</b><i>${Oficial.PARTICULAR.test(e.n) ? (/-E-/.test(e.n) ? 'escuela' : 'particular') : otros.length ? 'con ' + (otros.length > 2 ? otros.slice(0, 2).map(esc).join(', ') + ' y ' + (otros.length - 2) + ' más' : otros.map(esc).join(' y ')) : 'sin coautores'}</i></span>
+      <span class="marcas"><span class="sens">${CLASES[e.t][0]}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${arrastre(e) ? `<span class="previo">${esc(arrastre(e))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
   }
   const objeto = e => { const p = E.porId.get(e.n); return p && p.objeto; };
   function lista(cont, a, w, mov) {
@@ -1790,16 +1808,18 @@ window.BANCAS = {
     const P = propios(), A = E.of.asistencia, dia = new Map(); E.of.sesiones.forEach(s => { if (!dia.has(s.f)) dia.set(s.f, []); dia.get(s.f).push(s); });
     const votados = E.of.exps.filter(e => e.autorPropio && e.s && e.fs);
     // Arriba, lo votado por toda la Legislatura; abajo, cuánto de eso encabeza el bloque.
+    // Designaciones, expedientes de particulares y otros que se votaron sin ser ley, declaración ni resolución.
+    const deOtroTipo = f => E.proyectos.filter(p => !TIPOS[p.t] && p.fs === f && p.etapa === 4).length;
     const n = (f, t, est) => {
-      const s = est === 'primera' ? 2 : 1, cu = a => a.filter(e => e.fs === f && (!t || e.t === t) && e.s === s).length, total = cu(E.of.exps), c = cu(votados);
+      const s = est === 'primera' ? 2 : 1, cu = a => a.filter(e => e.fs === f && (!t || e.t === t) && e.s === s).length, total = cu(E.of.exps) + (t ? 0 : deOtroTipo(f)), c = cu(votados);
       return `${total ? `<a href="${enl('proyectos', { sesion: f, tipo: t, etapa: s === 2 ? 'primera' : 'ley' })}">${total}</a>` : '0'}${c ? `<small><a href="${enl('expedientes', { sesion: f, tipo: t, estado: est })}">${c} C+D</a></small>` : ''}`;
     };
     const filas = [...dia].sort((a, b) => b[0].localeCompare(a[0])).map(([f, ss]) => {
       const idx = A.sesiones.map((s, i) => [s, i]).filter(x => x[0][0] === f).map(x => x[1]), faltas = P.filter(l => idx.some(i => (A.por[l.id] || {})[i] === 0));
       const docs = ss.filter(s => /^[1-9]\d*$/.test(s.d || '')).map(s => `<a href="${Oficial.urlDocumento(s.d)}" target="_blank" rel="noopener noreferrer">Asuntos tratados</a>`).join('<br>');
-      return `<tr><th scope="row">${fecha(f)}<small>${[...new Set(ss.map(s => cap(s.t)))].join(' y ')}</small></th><td>${n(f, 'L', 'aprobado')}</td><td>${n(f, 'L', 'primera')}</td><td>${n(f, 'D', 'aprobado')}</td><td>${n(f, 'R', 'aprobado')}</td><td class="clave-c">${n(f, '', 'aprobado')}</td><td>${!idx.length ? 'Sin dato' : faltas.length ? 'Faltó ' + faltas.map(l => esc(l.apellido)).join(', ') : 'Completa'}</td><td>${docs || '–'}</td></tr>`;
+      return `<tr><th scope="row">${fecha(f)}<small>${[...new Set(ss.map(s => cap(s.t)))].join(' y ')}</small></th><td>${n(f, 'L', 'aprobado')}</td><td>${n(f, 'L', 'primera')}</td><td>${n(f, 'D', 'aprobado')}</td><td>${n(f, 'R', 'aprobado')}</td><td>${deOtroTipo(f)}</td><td class="clave-c">${n(f, '', 'aprobado')}</td><td>${!idx.length ? 'Sin dato' : faltas.length ? 'Faltó ' + faltas.map(l => esc(l.apellido)).join(', ') : 'Completa'}</td><td>${docs || '–'}</td></tr>`;
     }).join('');
-    main.innerHTML = `<section class="hoja">${cabecera('Sesiones', 'Todo lo que se votó en cada fecha, de todos los bloques. Debajo de cada total, los que encabeza Confianza y Desarrollo. Tocá un número para ver cuáles.').replace(/h2/g, 'h1')}<div class="desliza" tabindex="0" role="region" aria-label="Sesiones"><table class="tabla grande"><thead><tr><th scope="col">Sesión</th><th scope="col">Leyes</th><th scope="col">Primeras lecturas</th><th scope="col">Declaraciones</th><th scope="col">Resoluciones</th><th scope="col">Total aprobado</th><th scope="col">Asistencia del bloque</th><th scope="col">Documento</th></tr></thead><tbody>${filas}</tbody></table></div><p class="nota">Sesiones desde enero de ${A0}. Incluye lo votado de ingresos anteriores. Se cuentan proyectos: varios unificados pueden dar una sola ley. La fuente oficial que usa el sitio informa asistencia y aprobaciones, no cómo votó cada legislador.</p></section>`;
+    main.innerHTML = `<section class="hoja">${cabecera('Sesiones', 'Todo lo que se votó en cada fecha, de todos los bloques. Debajo de cada total, los que encabeza Confianza y Desarrollo. Tocá un número para ver cuáles.').replace(/h2/g, 'h1')}<div class="desliza" tabindex="0" role="region" aria-label="Sesiones"><table class="tabla grande"><thead><tr><th scope="col">Sesión</th><th scope="col">Leyes</th><th scope="col">Primeras lecturas</th><th scope="col">Declaraciones</th><th scope="col">Resoluciones</th><th scope="col">Otros</th><th scope="col">Total aprobado</th><th scope="col">Asistencia del bloque</th><th scope="col">Documento</th></tr></thead><tbody>${filas}</tbody></table></div><p class="nota">Sesiones desde enero de ${A0}. Incluye lo votado de ingresos anteriores. En “Otros” van las designaciones y los expedientes de particulares. Se cuentan proyectos: varios unificados pueden dar una sola ley. La fuente oficial que usa el sitio informa asistencia y aprobaciones, no cómo votó cada legislador.</p></section>`;
   }
 
   /* ---------- Comparativas ---------- */
@@ -1868,7 +1888,7 @@ window.BANCAS = {
       if (!cont.isConnected) return;
       const doc = (d, t) => d && d !== '0' ? `<a href="${Oficial.urlDocumento(d)}" target="_blank" rel="noopener noreferrer">${t}</a>` : '';
       const nomC = id => { const c = E.comp.comisiones.find(k => k.id === id); return c ? cap(c.nombre) : 'comisión'; };
-      const h = [['Tipo', TIPOS[e.t] ? TIPOS[e.t][0] : esP && 'De particulares'], ['Autor/a', esc(autorDe(e))], ['Adherentes', esP && (adherentes(notas).map(a => `${a.id ? persona(a.nombre) : esc(a.nombre)}${a.sigla ? ', ' + esc(a.sigla) : ''} <small>(${fecha(a.f)})</small>`).join('<br>') || 'Ninguno registrado')], ['Coautores', e.c.map(nomId).filter(Boolean).map(esc).join(', ')], ['Ingreso', fecha(e.f)], ['Giros', giros.sort((a, b) => a.orden - b.orden).map(g => esc(cap(g.comision_des))).join('<br>')],
+      const h = [['Tipo', CLASES[e.t] ? CLASES[e.t][0] : esP && (/-E-/.test(nro) ? 'De escuela' : 'De particular')], ['Autor/a', esc(autorDe(e))], ['Adherentes', esP && (adherentes(notas).map(a => `${a.id ? persona(a.nombre) : esc(a.nombre)}${a.sigla ? ', ' + esc(a.sigla) : ''} <small>(${fecha(a.f)})</small>`).join('<br>') || 'Ninguno registrado')], ['Coautores', e.c.map(nomId).filter(Boolean).map(esc).join(', ')], ['Ingreso', fecha(e.f)], ['Giros', giros.sort((a, b) => a.orden - b.orden).map(g => esc(cap(g.comision_des))).join('<br>')],
         ['Reuniones registradas', e.reu.map(r => `${fecha(r[0])}, ${esc(nomC(r[1]))}`).join('<br>')], ['Despacho', e.desp ? `${esc(e.desp[0])}, publicado el ${fecha(e.desp[1])}. ${doc(e.desp[2], 'Ver despacho')}` : ''],
         ['Votación en el recinto', san.map(s => `${/INICIAL/i.test(s.sancion_aprobacion_tipo_des) ? 'Primera lectura' : 'Sanción definitiva'} el ${fecha(Oficial.dia(Oficial.aISO(s.fch_sesion)))}${s.nro ? ', número ' + esc(s.nro) : ''}. ${doc(s.idDocumento, 'Ver texto')}`).join('<br>')],
         ['Unificado con', e.k ? `<a href="#/proyecto/${esc(e.k.n)}">${esc(e.k.n)}</a>${e.un && e.s ? (e.s === 1 ? ', aprobado el ' : ', con primera lectura del ') + fecha(e.fs) + (e.ns ? ', número ' + esc(e.ns) : '') : ''}` : ''], ['Ubicación actual', esc([cap(e.u || ''), e.e && e.e.charAt(0) + e.e.slice(1).toLowerCase()].filter(Boolean).join('. '))],
