@@ -323,6 +323,7 @@ window.CONFIG = {
   // Un expediente puntual, por ejemplo uno viejo que se aprueba ahora.
   // Los de particulares no traen tipo: si lo votado fue una ley, se toma como tal.
   async function traer([nro, tipo]) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro).map(o => { const e = expediente(o); e.t = e.t || tipo; return e; }).filter(e => e.t)[0]; }
+  const adheridoAhora = e => (e.ad || []).some(a => a[1] >= INICIO);
   const dia = s => (window.CONFIG.sesionesUnidas || {})[s] || s;
   const consulta = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`);
   const conTipo = r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente);
@@ -398,7 +399,8 @@ window.CONFIG = {
     const crudos = (await enTandas(tramos(INICIO, hoy, 14), t => consulta(...t), av('Expedientes de todos los bloques'))).flat();
     conTipo(crudos).forEach(e => mapa.set(e.i, e));
     // Los anteriores que se unificaron con otro: al final quedan solo los que se votaron en el período.
-    (await enTandas(tramos(HISTORICO, mas(INICIO, -1), 14), t => buscar(...t), av('Unificados de ingresos anteriores'))).flat().forEach(e => { if (!mapa.has(e.i) && !e.s && AGREGADO.test(e.e)) mapa.set(e.i, e); });
+    const antes = (await enTandas(tramos(HISTORICO, mas(INICIO, -1), 14), t => consulta(...t), av('Unificados de ingresos anteriores'))).flat();
+    conTipo(antes).forEach(e => { if (!mapa.has(e.i) && !e.s && AGREGADO.test(e.e)) mapa.set(e.i, e); });
     const ses = await sesiones(INICIO, hoy);
     const desp = {}; (await enTandas(tramos(HISTORICO, hoy, 30), t => despachos(...t), av('Despachos'))).flat().forEach(d => { desp[d[0]] = d.slice(1); });
     const votos = ubicar((await enTandas(ses, asuntos, av('Votaciones por sesión'))).flat(), desp);
@@ -416,12 +418,15 @@ window.CONFIG = {
     exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
     aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
     // Los que se votaron como ley ya están entre los demás.
-    const particulares = [...new Map(deParticulares(crudos).filter(e => !mapa.has(e.i)).map(e => [e.i, e])).values()];
+    // De los de particulares anteriores quedan los que alguien hizo propios dentro del período.
+    const previosP = deParticulares(antes).filter(e => !mapa.has(e.i)); let sinNotas = 0;
+    await enTandas(previosP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Particulares de ingresos anteriores'), 6);
+    const particulares = [...new Map([...deParticulares(crudos).filter(e => !mapa.has(e.i)), ...previosP.filter(adheridoAhora)].map(e => [e.i, e])).values()];
     await enTandas(particulares.filter(e => e.s), detalleSancion, av('Sanciones de particulares'));
     await enTandas(particulares.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de particulares'));
-    const conP = [...particulares, ...exps.filter(e => PARTICULAR.test(e.n))]; let sinNotas = 0;
+    const conP = [...particulares.filter(e => !e.ad), ...exps.filter(e => PARTICULAR.test(e.n))];
     await enTandas(conP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Adherentes de los de particulares'), 6);
-    if (sinNotas > conP.length * 0.02) throw new Error('No se pudieron traer los adherentes de ' + sinNotas + ' expedientes');
+    if (sinNotas > (conP.length + previosP.length) * 0.02) throw new Error('No se pudieron traer los adherentes de ' + sinNotas + ' expedientes');
     const comisiones = {}; let sinGiro = 0;
     await enTandas(exps, async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
     if (sinGiro > exps.length * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
@@ -520,8 +525,8 @@ window.CONFIG = {
       if (h.i) { e.desp = e.desp || h.desp; e.z = h.z; e.reu = [...new Set([...e.reu, ...h.reu])]; }
     });
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
-    // Lo que ingresó antes del período queda solo si se votó dentro de él.
-    B.exps = B.exps.filter(e => e.f >= INICIO || (e.s && (e.fs || '') >= INICIO));
+    // Lo que ingresó antes del período queda solo si se votó dentro de él o, si es de un particular, si alguien lo hizo propio dentro de él.
+    B.exps = B.exps.filter(e => e.f >= INICIO || (e.t === 'P' && adheridoAhora(e)) || (e.s && (e.fs || '') >= INICIO));
     B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.exps = B.exps.filter(e => e.t !== 'P');
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
