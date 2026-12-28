@@ -2,7 +2,7 @@ name: Actualizar la base oficial
 
 on:
   schedule:
-    - cron: '17 9 * * 1' # Lunes a las 6:17 de Buenos Aires
+    - cron: '17 9 * * 1-5' # De lunes a viernes a las 6:17 de Buenos Aires
   workflow_dispatch: # Permite correrla a mano desde la pestaña Actions
 
 permissions:
