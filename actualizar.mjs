@@ -28,7 +28,7 @@ class DOMParser {
 }
 
 const leerBase = s => JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1));
-const contar = b => ({ expedientes: b.exps.length, aprobados: b.exps.filter(e => e.s === 1 || (e.k && e.k.s === 1)).length, conComision: b.exps.filter(e => e.j && e.j.length).length, conTexto: b.exps.filter(e => e.x).length, sesiones: b.sesiones.length, despachos: Object.keys(b.despachos).length, reuniones: b.reuniones.length, asistencias: b.asistencia.sesiones.length });
+const contar = b => ({ expedientes: b.exps.length, aprobados: b.exps.filter(e => e.s === 1 || (e.k && e.k.s === 1)).length, conComision: b.exps.filter(e => e.j && e.j.length).length, conTexto: b.exps.filter(e => e.x).length, particulares: (b.particulares || []).length, adhesiones: [...b.exps, ...(b.particulares || [])].reduce((s, e) => s + (e.ad || []).length, 0), sesiones: b.sesiones.length, despachos: Object.keys(b.despachos).length, reuniones: b.reuniones.length, asistencias: b.asistencia.sesiones.length });
 
 // Una respuesta incompleta del servicio oficial no puede reemplazar datos buenos.
 function controlar(nueva, vieja) {

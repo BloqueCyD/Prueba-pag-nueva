@@ -415,6 +415,9 @@ window.CONFIG = {
   // Aprobados según la planilla de comisiones cuya sanción el sistema oficial todavía no cargó. Cuando la cargue, vale la oficial.
   aprobadosSinCargar: { '2226-D-2026': '2026-12-03', '2699-D-2026': '2026-12-03', '2759-D-2026': '2026-12-03' },
 
+  // Autorías que el sistema oficial dejó vacías: número de legislador. Si las carga, vale la oficial. 1985-D-2026 es de Amanda Martín.
+  autoresSinCargar: { '1985-D-2026': '30878' },
+
   // Quienes dejaron la banca durante el período: sus proyectos suman a su bloque. Es el número de legislador del sistema oficial.
   exIntegrantes: { '30940': 'FxBA', '30927': 'Izquierda' }
 };
@@ -729,13 +732,16 @@ window.BANCAS = {
   const aISO = s => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s || ''); return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : ''; };
   const mas = (s, n) => { const d = deISO(s); d.setDate(d.getDate() + n); return iso(d); };
 
-  async function pedir(ruta, intentos = 3) {
+  const campos = n => { const o = {}; for (const c of n.children) o[c.nodeName] = c.textContent.trim(); return o; };
+  async function pedir(ruta, intentos = 3, dentro) {
     for (let k = 1; ; k++) {
       try {
         const r = await fetch(API + ruta, { credentials: 'omit' }); if (!r.ok) throw new Error('HTTP ' + r.status);
         const x = new DOMParser().parseFromString((await r.text()).trim(), 'text/xml');
         if (x.querySelector('parsererror')) throw new Error('Respuesta ilegible');
-        return [...x.documentElement.children].map(n => { const o = {}; for (const c of n.children) o[c.nodeName] = c.textContent.trim(); return o; });
+        // Algunas respuestas traen la lista un nivel más adentro.
+        const raiz = dentro ? [...x.documentElement.children].find(n => n.nodeName === dentro) : x.documentElement;
+        return raiz ? [...raiz.children].map(campos) : [];
       } catch (e) { if (k >= intentos) throw new Error(ruta.split('?')[0] + ': ' + e.message); await new Promise(ok => setTimeout(ok, 800 * k)); }
     }
   }
@@ -753,8 +759,16 @@ window.BANCAS = {
   // Los de particulares no traen tipo: si lo votado fue una ley, se toma como tal.
   async function traer([nro, tipo]) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro).map(o => { const e = expediente(o); e.t = e.t || tipo; return e; }).filter(e => e.t)[0]; }
   const dia = s => (window.CONFIG.sesionesUnidas || {})[s] || s;
-  const buscar = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`)
-    .then(r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente));
+  const consulta = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`);
+  const conTipo = r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente);
+  const buscar = (...x) => consulta(...x).then(conTipo);
+  // Los de particulares entran como "hace consideraciones": no son ley, declaración ni resolución, y se guardan aparte.
+  const PARTICULAR = /^\d+-P-\d{4}$/;
+  const deParticulares = r => r.filter(o => !TIPOS[o.tipo_proyecto_des] && PARTICULAR.test(o.nro_de_expediente)).map(o => ({ ...expediente(o), t: 'P' }));
+  // Quién adhiere no figura en el casillero de adherentes sino en las notas del expediente: "Hace ppio. Dip. Tal", "Adh. Dip. Tal".
+  const adhesiones = i => pedir('GetExpedienteAntecedentes?IdExpediente=' + i, 3, 'Listado').then(r => r.filter(o => /\bhace\s+(ppio|propio)\b|\badh\b|\badhiere\b/i.test(o.notas || '')).map(o => [
+    o.notas.replace(/\bhace\s+(ppio|propio)\b/i, ' ').replace(/\badhiere\b(\s+al?\b)?/i, ' ').replace(/\badh\b/i, ' ').replace(/\b(el\s+)?proy(ecto)?\b/i, ' ').replace(/\b((el|la)\s+)?dip(utad[oa])?\b/i, ' ').replace(/[.,;:\-\s]+/g, ' ').trim(), aISO(o.fch_antecedente)
+  ]).filter(x => x[0]).sort((a, b) => a[1].localeCompare(b[1])));
   const despachos = (desde, hasta) => pedir(`GetDespachoAvanzado?IdProyectoTipo=&Sumario=&SumarioExacto=0&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&Preferencia=0&preferenciaIndistinto=1`)
     .then(r => r.filter(o => o.id_expediente).map(o => [o.id_expediente, o.nro_despacho, aISO(o.fch_publicacion), o.urlDoc]));
   const sesiones = (desde, hasta) => pedir(`GetSesionesAvanzado?FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}`)
@@ -816,7 +830,8 @@ window.BANCAS = {
     const leg = await pedir('GetDiputadosActivosNuevo?id_bloque='), propios = leg.filter(l => window.CONFIG.bloques.find(b => b.sigla === window.CONFIG.bloquePropio).oficial.test(l.bloque));
     if (!propios.length) throw new Error('No se encontró al bloque en el sitio oficial');
     const set = new Set(propios.map(l => l.id_legislador)), activos = new Set(leg.map(l => l.id_legislador)), mapa = new Map();
-    (await enTandas(tramos(INICIO, hoy, 14), t => buscar(...t), av('Expedientes de todos los bloques'))).flat().forEach(e => mapa.set(e.i, e));
+    const crudos = (await enTandas(tramos(INICIO, hoy, 14), t => consulta(...t), av('Expedientes de todos los bloques'))).flat();
+    conTipo(crudos).forEach(e => mapa.set(e.i, e));
     // Los anteriores que se unificaron con otro: al final quedan solo los que se votaron en el período.
     (await enTandas(tramos(HISTORICO, mas(INICIO, -1), 14), t => buscar(...t), av('Unificados de ingresos anteriores'))).flat().forEach(e => { if (!mapa.has(e.i) && !e.s && AGREGADO.test(e.e)) mapa.set(e.i, e); });
     const ses = await sesiones(INICIO, hoy);
@@ -835,12 +850,19 @@ window.BANCAS = {
     await enTandas(exps.filter(e => !e.s && (viejos.has(e) || AGREGADO.test(e.e))), e => cabeza(e, mapa), av('Expedientes unificados'));
     exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
     aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
+    // Los que se votaron como ley ya están entre los demás.
+    const particulares = [...new Map(deParticulares(crudos).filter(e => !mapa.has(e.i)).map(e => [e.i, e])).values()];
+    await enTandas(particulares.filter(e => e.s), detalleSancion, av('Sanciones de particulares'));
+    await enTandas(particulares.filter(e => !e.s && AGREGADO.test(e.e)), e => cabeza(e, mapa), av('Unificados de particulares'));
+    const conP = [...particulares, ...exps.filter(e => PARTICULAR.test(e.n))]; let sinNotas = 0;
+    await enTandas(conP, async e => { try { e.ad = await adhesiones(e.i); } catch (x) { sinNotas++; } }, av('Adherentes de los de particulares'), 6);
+    if (sinNotas > conP.length * 0.02) throw new Error('No se pudieron traer los adherentes de ' + sinNotas + ' expedientes');
     const comisiones = {}; let sinGiro = 0;
     await enTandas(exps, async e => { try { e.j = await giros(e.i, comisiones); } catch (x) { sinGiro++; } }, av('Comisiones de cada proyecto'), 6);
     if (sinGiro > exps.length * 0.02) throw new Error('No se pudieron traer las comisiones de ' + sinGiro + ' proyectos');
-    exps.forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
-    const quedan = new Set(exps.flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
-    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
+    [...exps, ...particulares].forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; delete e.ds; if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
+    const quedan = new Set([...exps, ...particulares].flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
+    return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], comisiones, exps, particulares, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
@@ -854,18 +876,20 @@ window.BANCAS = {
     guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
   }
   async function novedades(base) {
-    const K = 'novedades-4', hoy = iso(new Date());
+    const K = 'novedades-5', hoy = iso(new Date());
     const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
     if (desde < mas(hoy, -500)) return { vieja: true };
     const autores = await pedir('GetDiputadosActivosNuevo?id_bloque='), set = new Set(base.propios), conocidos = new Set(base.sesiones.map(s => s.id));
-    const [nuevos, propios, ses, desp, reu, pres] = await Promise.all([
-      enTandas(tramos(desde, hoy, 10), t => buscar(...t)).then(r => r.flat()),
+    const [crudos, propios, ses, desp, reu, pres] = await Promise.all([
+      enTandas(tramos(desde, hoy, 10), t => consulta(...t)).then(r => r.flat()),
       // Ubicación y estado al día de los expedientes propios.
       enTandas(autores.filter(l => set.has(l.id_legislador)), l => buscar(base.inicio, hoy, l.id_autor), null, 2).then(r => r.flat()),
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
       reunionesDesde(desde, mas(hoy, 21), hoy), null
     ]);
+    const nuevos = conTipo(crudos), part = deParticulares(crudos);
+    await enTandas(part, async e => { const a = await adhesiones(e.i).catch(() => null); if (a) e.ad = a; });
     const asu = (await enTandas(ses, asuntos)).flat(), haySesion = ses.some(s => !conocidos.has(s.id));
     // Lo sancionado sin sesión conocida se consulta aparte, para no confundir primera lectura con ley.
     const dd = { ...base.despachos }; desp.forEach(x => { dd[x[0]] = x.slice(1); });
@@ -886,15 +910,15 @@ window.BANCAS = {
     const vistos = await leer('giros') || {};
     await enTandas(nuevos.filter(e => !((viejos.get(e.i) || {}).j || []).length), async e => { e.j = vistos[e.i] || await giros(e.i).catch(() => []); if (e.j.length) vistos[e.i] = e.j; }, null, 6);
     guardar('giros', Object.fromEntries(nuevos.filter(e => vistos[e.i]).map(e => [e.i, vistos[e.i]])));
-    const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    const d = { agr, nuevos, part, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
     await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
 
   function unir(base, nov, planilla) {
-    const m = new Map(base.exps.map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
+    const m = new Map([...base.exps, ...(base.particulares || [])].map(e => [e.i, { c: [], ...e }])), B = { ...base, sesiones: [...base.sesiones], despachos: { ...base.despachos }, alDia: base.generado };
     if (nov && !nov.vieja) {
-      [...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
+      [...nov.part, ...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, t: v.t === 'P' ? e.t : v.t, ad: e.ad || v.ad, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, j: e.j || v.j, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
@@ -902,6 +926,8 @@ window.BANCAS = {
       B.reuniones = base.reuniones.filter(r => r[0] < nov.desde).concat(nov.reu);
       if (nov.pres) B.asistencia = nov.pres; B.alDia = nov.fecha;
     }
+    // Autorías que el sitio oficial dejó vacías; si algún día las carga, valen las suyas.
+    m.forEach(e => { const a = (window.CONFIG.autoresSinCargar || {})[e.n]; if (a && !e.a) e.a = a; });
     const set = new Set(base.propios), tr = new Map();
     B.exps = [...m.values()]; B.porId = m; B.porNro = new Map(B.exps.map(e => [e.n, e]));
     B.reuniones.forEach(r => new Set(r[3].map(i => i.includes('-') ? (B.porNro.get(i) || {}).i : i)).forEach(i => { if (!i) return; if (!tr.has(i)) tr.set(i, []); tr.get(i).push(r); }));
@@ -931,12 +957,13 @@ window.BANCAS = {
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
     // Lo que ingresó antes del período queda solo si se votó dentro de él.
     B.exps = B.exps.filter(e => e.f >= INICIO || (e.s && (e.fs || '') >= INICIO));
+    B.particulares = B.exps.filter(e => PARTICULAR.test(e.n)); B.exps = B.exps.filter(e => e.t !== 'P');
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
     return B;
   }
 
-  window.Oficial = { dia, pedir, generar, novedades, unir, iso, deISO, aISO, mas, detalleSancion, expediente, buscar,
+  window.Oficial = { dia, pedir, adhesiones, PARTICULAR, generar, novedades, unir, iso, deISO, aISO, mas, detalleSancion, expediente, buscar,
     urlExpediente: i => 'https://parlamentaria.legislatura.gob.ar/pages/expediente.aspx?id=' + encodeURIComponent(i),
     urlDocumento: d => 'https://parlamentaria.legislatura.gob.ar/pages/download.aspx?IdDoc=' + encodeURIComponent(d) };
 })();
@@ -998,7 +1025,7 @@ window.BANCAS = {
   function fila(p, palabras) {
     return `<li><a class="proyecto" href="#/proyecto/${esc(p.id)}">
       <span class="exp">${resaltar(p.id, palabras)}<small>${fmt(p.fecha)}</small></span>
-      <span class="cuerpo"><strong>${resaltar(p.objeto || p.sumario, palabras)}</strong>${p.objeto ? `<small>${resaltar(p.sumario, palabras)}</small>` : ''}</span>
+      <span class="cuerpo"><strong>${resaltar(p.objeto || p.sumario, palabras)}</strong>${p.objeto ? `<small>${resaltar(p.sumario, palabras)}</small>` : ''}${p.adh && p.adh.length ? `<small>Adhieren: ${resaltar(p.adh.join(', '), palabras)}</small>` : ''}</span>
       <span class="meta"><b>${resaltar(p.autor, palabras)}</b> ${esc(p.bloque)}${p.comision ? `<i>${esc(titulo(p.comision))}</i>` : ''}</span>
       <span class="marcas"><span class="sens">${esc(p.tipo)}</span>${etapaHTML(p)}${sensHTML(p)}${p.arrastre ? `<span class="previo">${esc(p.arrastre)}</span>` : ''}</span></a></li>`;
   }
@@ -1029,6 +1056,25 @@ window.BANCAS = {
     return f >= I || (!!fs && fs >= I);
   }
 
+  /* ---------- Adherentes ---------- */
+  // Las notas oficiales nombran a cada diputado a mano: a veces con nombre, sin tildes o con una letra cambiada.
+  const partesDe = s => norm(s).replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean);
+  function casiIgual(a, b) { // Una sola letra de más, de menos o distinta.
+    if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  }
+  function quienEs(nombre) {
+    const t = partesDe(nombre), juntas = new Set(); t.forEach((_, i) => { for (let j = i + 1; j <= t.length; j++) juntas.add(t.slice(i, j).join('')); });
+    const L = E.comp.legisladores, ap = l => partesDe(l.apellido).join(''); let c = L.filter(l => juntas.has(ap(l)));
+    if (!c.length) c = L.filter(l => ap(l).length > 7 && casiIgual(t.join(''), ap(l)));
+    if (c.length > 1) { const resto = l => partesDe(l.nombre), n = c.filter(l => resto(l).some(x => t.includes(x))), i = c.filter(l => t.some(x => x.length === 1 && resto(l)[0][0] === x)); c = n.length ? n : i; }
+    return c.length === 1 ? c[0] : null;
+  }
+  function adherentes(notas) {
+    const m = new Map(); (notas || []).forEach(([n, f]) => { const l = quienEs(n), nombre = l ? l.clave : titulo(n); if (!m.has(nombre)) m.set(nombre, { nombre, id: l ? l.id : '', sigla: l ? l.sigla : '', f }); });
+    return [...m.values()];
+  }
+
   /* ---------- Todos los proyectos ---------- */
   // Un proyecto por cada expediente oficial de ley, declaración o resolución, con el análisis de la planilla cuando lo tiene.
   const SIN_ANALISIS = { objeto: '', conviene: '', sensibilidad: '', nivel: -1, postura: '', observaciones: '', firman: '', noFirman: '', items: [], reuniones: [], reunionesAsesores: [], audiencia: null, vence: [], dudaVigencia: false };
@@ -1047,8 +1093,8 @@ window.BANCAS = {
         coautores: (e.c || []).map(nom).filter(Boolean), comision: gs[0] || p && p.comision || '', giros: gs.length ? gs.slice(1) : p ? p.giros : [], arrastre: arrastre(e),
         etapa: e.s === 1 ? 4 : e.s === 2 ? 3 : e.z ? 5 : Math.max(e.desp || /DESPACHO/i.test(d) ? 2 : /DICTAMEN GENERADO/i.test(d) ? 1 : 0, p ? Math.min(p.etapa, 2) : 0) };
       if (p && !v.coautores.length) v.coautores = p.coautores.map(unica);
-      v.autor = unica(v.autor);
-      v.busqueda = norm([v.id, v.tipo, v.sumario, v.autor, v.coautores.join(' '), bloque(v.bloque).nombre, v.comision, v.giros.join(' '), v.ns, e.desp && e.desp[0]].join(' \n ')) + (p ? ' \n ' + p.busqueda : '');
+      v.autor = unica(v.autor); v.adh = (e.adh || []).map(a => a.nombre);
+      v.busqueda = norm([v.id, v.tipo, v.sumario, v.autor, v.coautores.join(' '), v.adh.join(' '), bloque(v.bloque).nombre, v.comision, v.giros.join(' '), v.ns, e.desp && e.desp[0]].join(' \n ')) + (p ? ' \n ' + p.busqueda : '');
       return v;
     });
     // Lo que la planilla ya tiene y el sitio oficial todavía no publica.
@@ -1230,8 +1276,8 @@ window.BANCAS = {
   }
 
   function bajarCSV(arr) {
-    csv("proyectos-legislatura.csv", ["Expediente", "Tipo", "Ingreso", "Etapa", "Fecha de sesión", "Número de norma", "Comisión", "Otros giros", "Bloque", "Autor/a", "Coautores", "Sumario", "Objeto", "Sensibilidad", "Qué conviene hacer", "Observaciones"],
-      arr.map(p => [p.id, p.tipo, Oficial.iso(p.fecha), ETAPAS[p.etapa].nombre, p.fs, p.ns, p.comision, p.giros.join("; "), p.bloque, p.autor, p.coautores.join("; "), p.sumario, p.objeto, p.sensibilidad, p.conviene, p.observaciones]));
+    csv("proyectos-legislatura.csv", ["Expediente", "Tipo", "Ingreso", "Etapa", "Fecha de sesión", "Número de norma", "Comisión", "Otros giros", "Bloque", "Autor/a", "Coautores", "Adherentes", "Sumario", "Objeto", "Sensibilidad", "Qué conviene hacer", "Observaciones"],
+      arr.map(p => [p.id, p.tipo, Oficial.iso(p.fecha), ETAPAS[p.etapa].nombre, p.fs, p.ns, p.comision, p.giros.join("; "), p.bloque, p.autor, p.coautores.join("; "), (p.adh || []).join("; "), p.sumario, p.objeto, p.sensibilidad, p.conviene, p.observaciones]));
   }
   function csv(nombre, cab, datos) {
     // El apóstrofo evita que Excel ejecute como fórmula un texto que empiece con =, +, - o @.
@@ -1448,7 +1494,7 @@ window.BANCAS = {
   function ir(h) { const y = scrollY; history.pushState(null, "", h); pintarBase(h); scrollTo(0, y); }
 
   // Cruza los datos oficiales con la planilla. Se rehace cada vez que cambia cualquiera de los dos.
-  function componer() { E.of = Oficial.unir(window.BASE_OFICIAL, E.nov, E.todos); armar(); E.of.vieja = !!(E.nov && E.nov.vieja); E.of.falla = E.falla; if (E.texto && (E.nov || E.falla)) calcularNovedades(); }
+  function componer() { E.of = Oficial.unir(window.BASE_OFICIAL, E.nov, E.todos); E.of.particulares.forEach(e => { e.adh = adherentes(e.ad); }); armar(); E.of.vieja = !!(E.nov && E.nov.vieja); E.of.falla = E.falla; if (E.texto && (E.nov || E.falla)) calcularNovedades(); }
   function iniciar() {
   E.comp = preparar(window.COMPOSICION_RESPALDO);
   componer();
@@ -1461,14 +1507,14 @@ window.BANCAS = {
     if (E.texto && (!igual || partes(E.base).v === 'legisladores')) repintar();
   }).catch(e => console.warn('Composición: se usa la copia de respaldo.', e.message));
   }
-  window.App = { E, arrastre, oracion, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales, VISTAS, ir, fijar, csv, iniciar };
+  window.App = { E, adherentes, persona, arrastre, oracion, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales, VISTAS, ir, fijar, csv, iniciar };
 })();
 </script>
   <script>
 /* Análisis del bloque propio, de cada diputado y comparativas, sobre los expedientes oficiales. */
 (function () {
   'use strict';
-  const { E, arrastre, oracion, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales } = window.App;
+  const { E, adherentes, persona, arrastre, oracion, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales } = window.App;
   const { esc, MESES, barras } = Graficos, { norm, titulo, siglaDe, bloque, TIPOS } = Datos;
   const PROPIO = CONFIG.bloquePropio;
   const fecha = s => s ? fmt(Oficial.deISO(s)) : '';
@@ -1588,6 +1634,7 @@ window.BANCAS = {
       <div class="hoja franja">${controles(q, { rol: true, tipo: true })}</div>
       <section class="hoja">${cabecera('Qué presentó y hasta dónde llegó', q.rol === 'ac' ? 'Proyectos con al menos una firma del bloque.' : 'Proyectos encabezados por alguien del bloque.')}${resultados(a, q)}</section>
       <section class="hoja">${cabecera('Ranking interno', 'Tocá una columna para ordenar. Salvo la coautoría, cuenta los proyectos que cada uno encabeza.')}<div id="rank"></div></section>
+      <section class="hoja" id="hechos-propios"></section>
       <section class="hoja dos"><div>${cabecera('Mes a mes')}${porMes(a, desde)}</div><div>${cabecera('En qué sesión se votaron')}${porSesion(a, q)}</div></section>
       ${leyes.length ? `<section class="hoja">${cabecera(leyes.length === 1 ? 'La ley del bloque' : 'Las leyes del bloque', 'Con sanción definitiva.')}<ul class="leyes">${leyes.map(e => `<li><a href="#/proyecto/${esc(e.n)}"><b>${esc(e.ns || 'Ley')}</b><span>${esc(e.x)}</span><small>${esc(autorDe(e))}, ${fecha(e.fs)}${e.un ? '<br>' + esc(unido(e)) : ''}${arrastre(e) ? '<br>' + esc(arrastre(e)) : ''}</small></a></li>`).join('')}</ul></section>` : ''}
       <section class="hoja">${cabecera('Lo último que se movió', `<a href="${enl('expedientes', { per: q.per, rol: q.rol, tipo: q.tipo, orden: 'mov' })}">Ver todos por fecha de movimiento</a>`)}<div id="movs"></div></section>
@@ -1600,11 +1647,26 @@ window.BANCAS = {
       { k: 'ap', t: 'Aprobados', v: f => f.m.aprob, h: n(f => f.m.aprob, { estado: 'aprobado' }) }, { k: 'le', t: 'Son ley', v: f => f.m.leyes, h: n(f => f.m.leyes, { tipo: 'L', estado: 'aprobado' }) }, { k: 'ta', t: 'Tasa', v: f => f.m.tasa, h: f => pct(f.m.tasa), ayuda: 'Cuántos de los presentados en el período se aprobaron' },
       { k: 'co', t: 'Coautorías', v: f => f.co, h: n(f => f.co, { rol: 'co', ing: '1' }) }, { k: 'as', t: 'Asistencia', v: f => f.as.pct, h: f => f.as.tot ? `${f.as.si} de ${f.as.tot}` : '–', ayuda: 'Presencias en sesiones del recinto' }
     ], filas, 'n');
+    hechosPropios($('#hechos-propios'), P, desde);
     $('#buscar-portada').onsubmit = e => { e.preventDefault(); location.hash = ruta('expedientes', { q: e.target.q.value.trim(), rol: 'ac' }); };
     lista($('#movs'), [...a].sort(ORD.mov[1]).slice(0, 5), [], true); alCambiar(q, 'bloque');
   }
   const nomId = id => { const l = E.comp.porId.get(id); return l ? l.apellido : ''; };
-  const autorDe = e => nomId(e.a) || (e.an ? titulo(e.an.split(',')[0]) : 'Autor/a sin banca actual');
+  const autorDe = e => nomId(e.a) || (e.an ? Oficial.PARTICULAR.test(e.n) ? titulo(e.an.split(',').slice(0, 2).reverse().join(' ').trim()) : titulo(e.an.split(',')[0]) : 'Autor/a sin banca actual');
+
+  // Proyectos de particulares que alguien del bloque hizo propios. Van aparte: no los presentó el bloque.
+  function hechosPropios(cont, P, r) {
+    const del = (e, l) => e.adh.some(a => a.id === l.id && en(a.f, r)), T = E.of.particulares.filter(e => P.some(l => del(e, l)));
+    const ult = e => e.adh.filter(a => a.sigla === PROPIO).map(a => a.f).sort().pop(), con = P.map(l => [l, T.filter(e => del(e, l)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+    const pintar = id => {
+      const a = T.filter(e => !id || e.adh.some(x => x.id === id && en(x.f, r))).sort((x, y) => ult(y).localeCompare(ult(x)));
+      cont.innerHTML = `${cabecera('Hechos propios', 'Expedientes de particulares a los que adhirió alguien del bloque. No suman en los presentados. Primero, las adhesiones más recientes.')}${T.length ? `<div class="pestanas" role="group" aria-label="Quién adhirió">${[['', 'Todo el bloque', T.length], ...con.map(([l, n]) => [l.id, l.apellido, n])].map(([k, n, c]) => `<button type="button" data-adh="${k}" aria-pressed="${k === id}">${esc(n)} <b>${c}</b></button>`).join('')}</div><div class="lista-hp"></div>` : '<p class="vacio">Nadie del bloque hizo propio un expediente en este período.</p>'}`;
+      if (T.length) lista($('.lista-hp', cont), a, []);
+      $$('[data-adh]', cont).forEach(b => b.onclick = () => { pintar(b.dataset.adh); $(`[data-adh="${b.dataset.adh}"]`, cont).focus({ preventScroll: true }); });
+    };
+    pintar('');
+  }
+  const adhierenHTML = e => { const a = e.adh || []; return a.length ? `<small>Adhieren: ${[...a].sort((x, y) => (y.sigla === PROPIO) - (x.sigla === PROPIO)).map(x => x.sigla === PROPIO ? `<b>${esc(x.nombre)}</b> (${fecha(x.f)})` : esc(x.nombre)).join(', ')}</small>` : ''; };
 
   // Los dictámenes salen de la planilla, que es la única fuente con los firmantes.
   function dictamenes() {
@@ -1634,9 +1696,9 @@ window.BANCAS = {
   function filaExp(e, w, mov) {
     const k = estadoDe(e), otros = e.c.map(nomId).filter(Boolean);
     return `<li><a class="proyecto" href="#/proyecto/${esc(e.n)}"><span class="exp">${resaltar(e.n, w)}<small>${fecha(e.f)}</small></span>
-      <span class="cuerpo"><strong>${resaltar(objeto(e) || oracion(e.x), w)}</strong>${objeto(e) ? `<small>${resaltar(e.x || '', w)}</small>` : ''}</span>
-      <span class="meta"><b>${resaltar(autorDe(e), w)}</b><i>${otros.length ? 'con ' + (otros.length > 2 ? otros.slice(0, 2).map(esc).join(', ') + ' y ' + (otros.length - 2) + ' más' : otros.map(esc).join(' y ')) : 'sin coautores'}</i></span>
-      <span class="marcas"><span class="sens">${TIPOS[e.t][0]}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${arrastre(e) ? `<span class="previo">${esc(arrastre(e))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
+      <span class="cuerpo"><strong>${resaltar(objeto(e) || oracion(e.x), w)}</strong>${objeto(e) ? `<small>${resaltar(e.x || '', w)}</small>` : ''}${adhierenHTML(e)}</span>
+      <span class="meta"><b>${resaltar(autorDe(e), w)}</b><i>${Oficial.PARTICULAR.test(e.n) ? 'particular' : otros.length ? 'con ' + (otros.length > 2 ? otros.slice(0, 2).map(esc).join(', ') + ' y ' + (otros.length - 2) + ' más' : otros.map(esc).join(' y ')) : 'sin coautores'}</i></span>
+      <span class="marcas"><span class="sens">${TIPOS[e.t] ? TIPOS[e.t][0] : 'De particulares'}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${arrastre(e) ? `<span class="previo">${esc(arrastre(e))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
   }
   const objeto = e => { const p = E.porId.get(e.n); return p && p.objeto; };
   function lista(cont, a, w, mov) {
@@ -1766,11 +1828,12 @@ window.BANCAS = {
     try {
       if (!e || !e.x) { const m = /^(\d+)-(\w)-(\d{4})$/.exec(nro), r = m ? (await Oficial.pedir(`GetExpedienteByNroyAnio?NroExpediente=${m[1]}&AnioExpediente=${m[3]}`)).filter(o => o.nro_de_expediente === nro) : []; if (r[0]) e = { desp: null, reu: [], c: [], ...e, ...Oficial.expediente(r[0]), ...(e ? { s: e.s, fs: e.fs, ns: e.ns } : {}) }; }
       if (!e) throw new Error('vacio');
-      const [mov, giros, san] = await Promise.all([Oficial.pedir('GetExpedienteMovimientos?IdExpediente=' + e.i).catch(() => []), Oficial.pedir('GetExpedienteGiros?IdExpediente=' + e.i).catch(() => []), Oficial.pedir('GetExpedienteSancionAprobacionVeto?IdExpediente=' + e.i).catch(() => [])]);
+      const esP = Oficial.PARTICULAR.test(nro);
+      const [mov, giros, san, notas] = await Promise.all([Oficial.pedir('GetExpedienteMovimientos?IdExpediente=' + e.i).catch(() => []), Oficial.pedir('GetExpedienteGiros?IdExpediente=' + e.i).catch(() => []), Oficial.pedir('GetExpedienteSancionAprobacionVeto?IdExpediente=' + e.i).catch(() => []), esP ? Oficial.adhesiones(e.i).catch(() => e.ad || []) : []]);
       if (!cont.isConnected) return;
       const doc = (d, t) => d && d !== '0' ? `<a href="${Oficial.urlDocumento(d)}" target="_blank" rel="noopener noreferrer">${t}</a>` : '';
       const nomC = id => { const c = E.comp.comisiones.find(k => k.id === id); return c ? cap(c.nombre) : 'comisión'; };
-      const h = [['Tipo', TIPOS[e.t] && TIPOS[e.t][0]], ['Autor/a', esc(autorDe(e))], ['Coautores', e.c.map(nomId).filter(Boolean).map(esc).join(', ')], ['Ingreso', fecha(e.f)], ['Giros', giros.sort((a, b) => a.orden - b.orden).map(g => esc(cap(g.comision_des))).join('<br>')],
+      const h = [['Tipo', TIPOS[e.t] ? TIPOS[e.t][0] : esP && 'De particulares'], ['Autor/a', esc(autorDe(e))], ['Adherentes', esP && (adherentes(notas).map(a => `${a.id ? persona(a.nombre) : esc(a.nombre)}${a.sigla ? ', ' + esc(a.sigla) : ''} <small>(${fecha(a.f)})</small>`).join('<br>') || 'Ninguno registrado')], ['Coautores', e.c.map(nomId).filter(Boolean).map(esc).join(', ')], ['Ingreso', fecha(e.f)], ['Giros', giros.sort((a, b) => a.orden - b.orden).map(g => esc(cap(g.comision_des))).join('<br>')],
         ['Reuniones registradas', e.reu.map(r => `${fecha(r[0])}, ${esc(nomC(r[1]))}`).join('<br>')], ['Despacho', e.desp ? `${esc(e.desp[0])}, publicado el ${fecha(e.desp[1])}. ${doc(e.desp[2], 'Ver despacho')}` : ''],
         ['Votación en el recinto', san.map(s => `${/INICIAL/i.test(s.sancion_aprobacion_tipo_des) ? 'Primera lectura' : 'Sanción definitiva'} el ${fecha(Oficial.dia(Oficial.aISO(s.fch_sesion)))}${s.nro ? ', número ' + esc(s.nro) : ''}. ${doc(s.idDocumento, 'Ver texto')}`).join('<br>')],
         ['Unificado con', e.k ? `<a href="#/proyecto/${esc(e.k.n)}">${esc(e.k.n)}</a>${e.un && e.s ? (e.s === 1 ? ', aprobado el ' : ', con primera lectura del ') + fecha(e.fs) + (e.ns ? ', número ' + esc(e.ns) : '') : ''}` : ''], ['Ubicación actual', esc([cap(e.u || ''), e.e && e.e.charAt(0) + e.e.slice(1).toLowerCase()].filter(Boolean).join('. '))],
