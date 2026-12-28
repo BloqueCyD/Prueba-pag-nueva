@@ -306,7 +306,7 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 12px; }
 .perfil dt { max-width: 16ch; line-height: 1.3; }
 
 @media (max-width: 1500px) { .barra { column-gap: 20px; } .barra nav { gap: 0; } .barra nav a { padding: 8px 9px; font-size: 15px; } .estado { font-size: 13px; } }
-@media (max-width: 1240px) {
+@media (max-width: 1380px) {
   .barra { flex-wrap: wrap; padding-top: 12px; justify-content: space-between; }
   .barra nav { order: 3; flex: 0 0 100%; }
 }
@@ -324,6 +324,8 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 12px; }
 .nota-recinto { position: absolute; left: 0; right: 0; top: 100%; text-align: center; font-size: 13px; color: #cfdcd7; }
 .recinto-svg:has(.nota-recinto) { margin-bottom: 34px; }
 @media (max-width: 720px) { .recinto-svg:has(.nota-recinto) { margin-bottom: 54px; } }
+
+.previo { padding: 1px 7px; background: var(--lima); color: var(--negro); }
 </style>
 </head>
 <body>
@@ -332,15 +334,15 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 12px; }
   <header class="barra">
     <a class="logo" href="#/" aria-label="Confianza y Desarrollo, inicio">Confianza y Desarrollo</a>
     <nav aria-label="Secciones" id="nav">
-      <a href="#/">El bloque</a>
-      <a href="#/expedientes">Proyectos</a>
-      <a href="#/comparar">Comparar</a>
+      <a href="#/">Legislatura</a>
+      <a href="#/bloque">El bloque</a>
+      <a href="#/expedientes">Proyectos C+D</a>
       <a href="#/sesiones">Sesiones</a>
-      <a href="#/panorama">Legislatura</a>
       <a href="#/proyectos">Leyes</a>
+      <a href="#/comparar">Comparar</a>
+      <a href="#/agenda">Agenda</a>
       <a href="#/comisiones">Comisiones</a>
       <a href="#/legisladores">Legisladores</a>
-      <a href="#/agenda">Agenda</a>
     </nav>
     <button class="estado" id="actualizar" type="button" title="Volver a leer la planilla"><i aria-hidden="true"></i><span id="estado-texto" role="status">Cargando</span></button>
   </header>
@@ -377,10 +379,11 @@ window.CONFIG = {
   // Bloque en el que se enfoca el sitio (sigla de la planilla).
   bloquePropio: 'C+D',
 
-  // Desde cuándo se compara a todos los bloques (composición actual) y desde cuándo se
-  // guarda el historial de los diputados propios. Si los cambiás, regenerá la base con actualizar-base.html.
-  inicioPeriodo: '2025-12-10',
-  inicioHistorico: '2023-12-10',
+  // El sitio muestra lo ingresado desde inicioPeriodo y lo votado desde esa fecha aunque haya ingresado antes.
+  // inicioHistorico: desde cuándo se buscan los expedientes anteriores que se unificaron con algo votado después.
+  // Si los cambiás, regenerá la base con actualizar-base.html.
+  inicioPeriodo: '2026-01-01',
+  inicioHistorico: '2025-01-01',
 
   // Sigla de la planilla -> nombre completo, y cómo reconocerlo en el sitio oficial.
   // El orden es el que se usa en el hemiciclo y en los cruces.
@@ -414,11 +417,19 @@ window.COMPOSICION_RESPALDO = {"fecha":"2026-12-24","legisladores":[{"id":"30949
 </script>
   <script>
 /* Plano real del recinto: posición de las 60 bancas según el servicio oficial (GetBancas), numeradas como allí.
-   En `ocupantes` va el apellido de quien se sienta en cada una. Mientras falten, el sitio agrupa por bloque y lo aclara. */
+   En `ocupantes` va el apellido de quien se sienta en cada una. Sale del plano 2025-2027 de Despacho Parlamentario. Si alguien deja la banca, cambiá acá el apellido por el de quien asume. */
 window.BANCAS = {
   plano: [[281,541], [303,482], [333,434], [373,388], [421,350], [474,322], [528,304], [666,305], [724,323], [776,351], [820,389], [861,436], [889,485], [910,540], [192,515], [211,464], [235,417], [261,374], [294,335], [333,297], [375,266], [421,242], [470,220], [520,207], [673,208], [727,221], [776,240], [823,268], [862,297], [901,334], [934,375], [962,418], [985,465], [1002,514], [93,513], [107,463], [125,417], [148,372], [175,329], [205,290], [241,251], [279,217], [319,189], [363,163], [411,141], [458,125], [506,114], [690,114], [738,125], [785,142], [833,162], [878,189], [918,218], [955,251], [990,289], [1020,330], [1046,373], [1068,417], [1086,465], [1100,515]],
   ocupantes: {
-    // 1: 'Apellido', 2: 'Apellido',
+    // Fila de adelante, de izquierda a derecha.
+    1: 'Alifraco', 2: 'Ocaña', 3: 'Ferrario', 4: 'Rodríguez Larreta', 5: 'Tagliaferri', 6: 'Nagata', 7: 'López',
+    8: 'Vartabedian', 9: 'Kienast', 10: 'Rey', 11: 'Fernández', 12: 'Montenegro', 13: 'Nieto', 14: 'Thourte',
+    // Fila del medio. Tiesso ocupa la banca de Geminiani.
+    15: 'Casielles', 16: 'Ferreño', 17: 'Iañez', 18: 'Negri', 19: 'Tiesso', 20: 'Barroetaveña', 21: 'Santoro', 22: 'Neira', 23: 'Lammens', 24: 'Modarelli',
+    25: 'Arenaza', 26: 'Ramírez', 27: 'Pakgojz', 28: 'Pelayo', 29: 'Wolff', 30: 'Lospennato', 31: 'Siciliano', 32: 'Del Gaiso', 33: 'Donati', 34: 'Suárez',
+    // Fila de atrás. Martín ocupa la banca de D'Atri.
+    35: 'Martín', 36: 'Biasi', 37: 'La Blunda', 38: 'Freire', 39: 'González', 40: 'Mochi', 41: 'Caporiccio', 42: 'Rossen', 43: 'Bielli', 44: 'Velázquez', 45: 'Salvatierra', 46: 'Grillo', 47: 'Peñafort',
+    48: 'Saifert', 49: 'Freguia', 50: 'Fleitas', 51: 'Ernst', 52: 'Imas', 53: 'Parera', 54: 'Figueroa', 55: 'Glize', 56: 'Villafruela', 57: 'Alonso', 58: 'Crucitta', 59: 'Loupias', 60: 'Mollard'
   }
 };
 </script>
@@ -649,7 +660,7 @@ window.BANCAS = {
     const libres = asientos.filter(s => !s.o).sort((p, q) => q.a - p.a || p.r - q.r), resto = todos.filter(x => !usados.has(x));
     resto.forEach((x, i) => { if (libres[i]) libres[i].o = x; });
     const svg = asientos.filter(s => s.o).sort((p, q) => q.a - p.a).map(({ x, y, n, o: { m, g } }, i) => `<a href="#/legislador/${encodeURIComponent(m.clave)}" data-bloque="${esc(g.sigla)}" data-globo="${esc(m.nombre + ' ' + m.apellido)}|${esc(g.nombre)}" aria-label="${esc(m.nombre + ' ' + m.apellido + ', ' + g.nombre)}"><circle cx="${x}" cy="${y}" r="20" style="--i:${i}"/></a>`).join('');
-    return `<svg class="hemiciclo" viewBox="66 88 1062 482" role="group" aria-label="Las ${todos.length} bancas agrupadas por bloque">${svg}</svg>${resto.length ? '<p class="nota-recinto">Plano real del recinto. La ubicación de cada bloque es ilustrativa.</p>' : ''}`;
+    return `<svg class="hemiciclo" viewBox="66 88 1062 482" role="group" aria-label="Las ${todos.length} bancas agrupadas por bloque">${svg}</svg>${resto.length ? '<p class="nota-recinto">Falta confirmar la banca de ' + esc(resto.map(x => x.m.apellido).join(', ')) + '.</p>' : ''}`;
   }
   function columnasMes(proyectos, enlace) {
     const c = {}; proyectos.forEach(p => { if (p.mes) c[p.mes] = (c[p.mes] || 0) + 1; });
@@ -729,7 +740,8 @@ window.BANCAS = {
   const ids = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
   const expediente = o => ({ i: o.id_expediente, n: o.nro_de_expediente, f: aISO(o.fch_inicio), t: TIPOS[o.tipo_proyecto_des], a: o.autor_id, an: o.autor_des, c: ids(o.coautores_id), u: o.ubicacion_des, e: o.descripcion, m: aISO(o.fch_movimiento), s: o.TieneSancion === '1' ? 1 : 0, x: o.sumario, d: o.urlDoc });
   // Un expediente puntual, por ejemplo uno viejo que se aprueba ahora.
-  async function traer(nro) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro && TIPOS[o.tipo_proyecto_des]).map(expediente)[0]; }
+  // Los de particulares no traen tipo: si lo votado fue una ley, se toma como tal.
+  async function traer([nro, tipo]) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro).map(o => { const e = expediente(o); e.t = e.t || tipo; return e; }).filter(e => e.t)[0]; }
   const dia = s => (window.CONFIG.sesionesUnidas || {})[s] || s;
   const buscar = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`)
     .then(r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente));
@@ -745,7 +757,7 @@ window.BANCAS = {
     const dn = (/Despacho\s+(\d+-\d{4})/i.exec(o.descripcion || "") || [])[1];
     return m && (o.id_expediente || dn) ? { i: o.id_expediente || "", nro: o.nro_de_expediente || "", dn, s: /inicial/i.test(m[2]) ? 2 : 1, fs: s.f, ns: m[3] || '', ley: /^ley/i.test(m[1]) } : null;
   }
-  const ubicar = (as, desp) => { const por = new Map(Object.entries(desp).map(([i, d]) => [d[0], i])); return as.map(({ dn, ...a }) => ({ ...a, i: a.i || por.get(dn) })).filter(a => a.i); };
+  const ubicar = (as, desp) => { const por = new Map(Object.entries(desp).map(([i, d]) => [d[0], i])); return as.map(({ dn, ...a }) => ({ ...a, i: a.i || por.get(dn) })).filter(a => a.i).sort((a, b) => a.fs.localeCompare(b.fs) || b.s - a.s); };
   const asuntos = s => pedir('GetAsuntoConsideradoItemByIdSesion?idSesion=' + s.id).then(r => r.map(o => leerAsunto(o, s)).filter(Boolean));
   async function detalleSancion(e) {
     const r = await pedir('GetExpedienteSancionAprobacionVeto?IdExpediente=' + e.i);
@@ -793,42 +805,52 @@ window.BANCAS = {
     if (!propios.length) throw new Error('No se encontró al bloque en el sitio oficial');
     const set = new Set(propios.map(l => l.id_legislador)), activos = new Set(leg.map(l => l.id_legislador)), mapa = new Map();
     (await enTandas(tramos(INICIO, hoy, 14), t => buscar(...t), av('Expedientes de todos los bloques'))).flat().forEach(e => mapa.set(e.i, e));
-    const hist = []; propios.forEach(l => tramos(HISTORICO, mas(INICIO, -1), 180).forEach(t => hist.push([...t, l.id_autor])));
-    (await enTandas(hist, t => buscar(...t), av('Historial de los diputados del bloque'))).flat().forEach(e => { if (!mapa.has(e.i)) mapa.set(e.i, e); });
+    // Los anteriores que se unificaron con otro: al final quedan solo los que se votaron en el período.
+    (await enTandas(tramos(HISTORICO, mas(INICIO, -1), 14), t => buscar(...t), av('Unificados de ingresos anteriores'))).flat().forEach(e => { if (!mapa.has(e.i) && !e.s && AGREGADO.test(e.e)) mapa.set(e.i, e); });
     const ses = await sesiones(INICIO, hoy);
     const desp = {}; (await enTandas(tramos(HISTORICO, hoy, 30), t => despachos(...t), av('Despachos'))).flat().forEach(d => { desp[d[0]] = d.slice(1); });
     const votos = ubicar((await enTandas(ses, asuntos, av('Votaciones por sesión'))).flat(), desp);
     // Lo aprobado en el período cuenta aunque haya ingresado antes, junto con lo que se le unificó.
-    const sumar = async ns => (await enTandas([...new Set(ns)], traer, av('Aprobados de ingresos anteriores'))).filter(e => e && !mapa.has(e.i)).map(e => { mapa.set(e.i, e); return e; });
-    await sumar(votos.filter(a => a.nro && !mapa.has(a.i)).map(a => a.nro));
+    const sumar = async ns => (await enTandas([...new Map(ns)], traer, av('Aprobados de ingresos anteriores'))).filter(e => e && !mapa.has(e.i)).map(e => { mapa.set(e.i, e); return e; });
+    await sumar(votos.filter(a => a.nro && !mapa.has(a.i)).map(a => [a.nro, a.ley ? 'L' : '']));
     const hijos = (await enTandas([...new Set(votos.filter(a => a.ley).map(a => a.i))], i => pedir('GetExpedienteAgregados?IdExpediente=' + i).catch(() => []), av('Unificados con leyes votadas'))).flat().filter(o => !mapa.has(o.agregado_id_expediente));
-    const viejos = new Set(await sumar(hijos.map(o => o.agregado_nro_de_expediente)));
+    const viejos = new Set(await sumar(hijos.map(o => [o.agregado_nro_de_expediente, ''])));
     votos.forEach(({ nro, ley, ...a }) => { const e = mapa.get(a.i); if (e) Object.assign(e, a); });
-    const exps = [...mapa.values()];
+    let exps = [...mapa.values()];
     await enTandas(exps.filter(e => e.s && (e.t === 'L' || !e.fs || delBloque(e, set))), detalleSancion, av('Detalle de sanciones'));
 
     const reu = (await enTandas(habiles(INICIO, mas(hoy, 21)), reuniones, av('Reuniones de comisión'))).flat();
     await enTandas(exps.filter(e => !e.s && (viejos.has(e) || AGREGADO.test(e.e))), e => cabeza(e, mapa), av('Expedientes unificados'));
-    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(HISTORICO);
+    exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
+    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
     // De los demás bloques alcanza con los datos que usan las comparativas.
     exps.forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; if (!delBloque(e, set)) ['u', 'e', 'm', 'd', 'an', 'ds', ...(e.f < INICIO ? [] : ['x'])].forEach(k => delete e[k]); else if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
-    Object.keys(desp).forEach(i => { if (!mapa.has(i)) delete desp[i]; });
+    const quedan = new Set(exps.flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
     return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], exps, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
+  // Se guardan en el caché del navegador, que admite más que localStorage: a fin de año son varios megas.
+  const guardar = async (k, v) => { try { await (await caches.open('cyd-oficial')).put(k, new Response(JSON.stringify(v))); } catch (e) { /* sin caché */ } };
+  const leer = async k => { try { const r = await (await caches.open('cyd-oficial')).match(k); return r ? await r.json() : null; } catch (e) { return null; } };
+  // Las reuniones se piden día por día; las de hace más de dos semanas ya no cambian y no se vuelven a pedir.
+  async function reunionesDesde(desde, hasta, hoy) {
+    const vistas = await leer('reuniones') || {}, firme = mas(hoy, -14);
+    const r = (await enTandas(habiles(desde, hasta), async d => (d < firme && vistas[d]) || (vistas[d] = await reuniones(d)))).flat();
+    guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
+  }
   async function novedades(base) {
-    const K = 'cyd-oficial-v2', hoy = iso(new Date());
-    try { const g = JSON.parse(localStorage.getItem(K)); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d; } catch (e) { /* sin caché */ }
+    const K = 'novedades-3', hoy = iso(new Date());
+    const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
-    if (desde < mas(hoy, -120)) return { vieja: true };
+    if (desde < mas(hoy, -500)) return { vieja: true };
     const autores = await pedir('GetDiputadosActivosNuevo?id_bloque='), set = new Set(base.propios), conocidos = new Set(base.sesiones.map(s => s.id));
     const [nuevos, propios, ses, desp, reu, pres] = await Promise.all([
       enTandas(tramos(desde, hoy, 10), t => buscar(...t)).then(r => r.flat()),
       // Ubicación y estado al día de los expedientes propios.
       enTandas(autores.filter(l => set.has(l.id_legislador)), l => buscar(base.inicio, hoy, l.id_autor), null, 2).then(r => r.flat()),
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
-      enTandas(habiles(desde, mas(hoy, 21)), reuniones, null, 3).then(r => r.flat()), null
+      reunionesDesde(desde, mas(hoy, 21), hoy), null
     ]);
     const asu = (await enTandas(ses, asuntos)).flat(), haySesion = ses.some(s => !conocidos.has(s.id));
     // Lo sancionado sin sesión conocida se consulta aparte, para no confundir primera lectura con ley.
@@ -841,11 +863,13 @@ window.BANCAS = {
     const votados = [...new Set(ubicar(asu, dd).map(a => a.i))].filter(i => !(viejos.get(i) || {}).fs);
     const filas = (await enTandas(votados, i => pedir("GetExpedienteAgregados?IdExpediente=" + i).catch(() => []))).flat(), agr = filas.map(o => [o.agregado_id_expediente, o.id_expediente]);
     const agrNro = i => filas.filter(o => o.id_expediente === i).map(o => [o.agregado_id_expediente, o.agregado_nro_de_expediente]);
-    const hay = new Set([...base.exps, ...nuevos, ...propios].map(e => e.i)), nros = [...ubicar(asu, dd).filter(a => a.nro && !hay.has(a.i)).map(a => a.nro)];
-    for (const i of votados) agrNro(i).forEach(x => { if (!hay.has(x[0])) nros.push(x[1]); });
-    nuevos.push(...(await enTandas([...new Set(nros)], traer)).filter(e => e && !hay.has(e.i)));
-    const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.historico) : pres, fecha: new Date().toISOString() };
-    try { localStorage.setItem(K, JSON.stringify({ t: Date.now(), base: base.generado, d })); } catch (e) { /* sin espacio */ }
+    const hay = new Set([...base.exps, ...nuevos, ...propios].map(e => e.i)), nros = [...ubicar(asu, dd).filter(a => a.nro && !hay.has(a.i)).map(a => [a.nro, a.ley ? 'L' : ''])];
+    for (const i of votados) agrNro(i).forEach(x => { if (!hay.has(x[0])) nros.push([x[1], '']); });
+    const previos = (await enTandas([...new Map(nros)], traer)).filter(e => e && !hay.has(e.i)); nuevos.push(...previos);
+    // De una ley que venía de antes interesa saber cuándo tuvo la aprobación inicial.
+    await enTandas(previos.filter(e => e.t === 'L' && e.s), e => detalleSancion(e).catch(() => {}));
+    const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
 
@@ -854,7 +878,7 @@ window.BANCAS = {
     if (nov && !nov.vieja) {
       [...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
-      ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (e) Object.assign(e, a); });
+      ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       B.reuniones = base.reuniones.filter(r => r[0] < nov.desde).concat(nov.reu);
@@ -887,6 +911,8 @@ window.BANCAS = {
       if (h.i) { e.desp = e.desp || h.desp; e.z = h.z; e.reu = [...new Set([...e.reu, ...h.reu])]; }
     });
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
+    // Lo que ingresó antes del período queda solo si se votó dentro de él.
+    B.exps = B.exps.filter(e => e.f >= INICIO || (e.s && (e.fs || '') >= INICIO));
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
     return B;
@@ -905,7 +931,7 @@ window.BANCAS = {
   const { esc, MESES, nMes, hemiciclo, columnasMes, cruce, barras } = Graficos;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const main = $('#contenido'), ficha = $('#ficha');
-  const E = { proyectos: [], porId: new Map(), comp: null, texto: null, fecha: null, copia: false, bloqueSel: CONFIG.bloquePropio, of: null, base: '#/', novedades: null };
+  const E = { todos: [], proyectos: [], porId: new Map(), comp: null, texto: null, fecha: null, copia: false, bloqueSel: CONFIG.bloquePropio, of: null, base: '#/', novedades: null };
 
   const CLASES_POSTURA = [{ id: 'si', nombre: 'Acompañar, con o sin cambios' }, { id: 'no', nombre: 'No acompañar' }, { id: 'otra', nombre: 'Otra recomendación' }];
   const fmt = d => d ? `${d.getDate()} ${MESES[d.getMonth()]} ${d.getFullYear()}` : '';
@@ -956,7 +982,7 @@ window.BANCAS = {
       <span class="exp">${resaltar(p.id, palabras)}<small>${fmt(p.fecha)}</small></span>
       <span class="cuerpo"><strong>${resaltar(p.objeto || p.sumario, palabras)}</strong><small>${resaltar(p.sumario, palabras)}</small></span>
       <span class="meta"><b>${resaltar(p.autor, palabras)}</b> ${esc(p.bloque)}<i>${esc(titulo(p.comision))}</i></span>
-      <span class="marcas">${etapaHTML(p)}${sensHTML(p)}</span></a></li>`;
+      <span class="marcas">${etapaHTML(p)}${sensHTML(p)}${p.arrastre ? `<span class="previo">${esc(p.arrastre)}</span>` : ''}</span></a></li>`;
   }
 
   function listado(cont, arr, palabras) {
@@ -969,6 +995,20 @@ window.BANCAS = {
     };
     b.onclick = () => { const i = ul.children.length; sumar(); $('a', ul.children[i]).focus({ preventScroll: true }); };
     sumar();
+  }
+
+  // Aclara por qué figura un proyecto que ingresó un año y se votó en otro.
+  function arrastre(e) {
+    if (!e || !e.s || !e.fs || e.f.slice(0, 4) >= e.fs.slice(0, 4)) return '';
+    const a = e.fs.slice(0, 4), ini = e.fi && e.fi.slice(0, 4) < a ? `, con aprobación inicial en ${e.fi.slice(0, 4)}` : '';
+    return `Ingresó en ${e.f.slice(0, 4)}${ini}, ${e.s === 1 ? 'aprobado' : 'aprobación inicial'} en ${a}`;
+  }
+  // De la planilla se toma lo ingresado en el período y lo anterior que se votó dentro de él.
+  function delPeriodo(p) {
+    const I = CONFIG.inicioPeriodo, f = p.fecha ? Oficial.iso(p.fecha) : p.anio + '-12-31', e = E.of.porNro.get(p.id);
+    const fs = e && e.s && e.fs || Oficial.aISO(p.fechaAprobacion) || Oficial.aISO((/primera lectura[^;.]*/i.exec(p.observaciones) || [])[0]);
+    p.arrastre = fs ? arrastre({ f, fs, s: e && e.s || (p.etapa === 4 ? 1 : 2), fi: e && e.fi }) : '';
+    return f >= I || (!!fs && fs >= I);
   }
 
   /* ---------- Composición ---------- */
@@ -1004,7 +1044,10 @@ window.BANCAS = {
     const P = E.proyectos, cc = contar(P, p => p.comision), et = ETAPAS.map((e, i) => ({ ...e, n: P.filter(p => p.etapa === i).length }));
     const cols = CONFIG.bloques.filter(b => P.some(p => p.bloque === b.sigla)).map(b => ({ id: b.sigla, nombre: b.sigla === 'OTRO' ? 'Otros' : b.sigla, largo: b.nombre }));
     [...new Set(P.map(p => p.bloque))].filter(s => s && !cols.some(c => c.id === s)).forEach(s => cols.push({ id: s, nombre: s }));
-    const maxE = Math.max(...et.map(e => e.n));
+    // La planilla deja de seguir los proyectos cuando son ley: ese paso se completa con el dato oficial.
+    const leyes = new Set(E.of.exps.filter(e => e.s === 1 && /^\d{4,5}$/.test(e.ns || '')).map(e => e.ns)).size;
+    if (!et[4].n && leyes) Object.assign(et[4], { n: leyes, nombre: 'Leyes sancionadas', ayuda: 'Desde enero de ' + CONFIG.inicioPeriodo.slice(0, 4) + ', según el sitio oficial. Se suman a los proyectos en seguimiento.', href: '#/comparar?mb=leyes' });
+    const previos = P.filter(p => p.arrastre).length, maxE = Math.max(...et.map(e => e.n));
     const venc = P.filter(p => p.vence.length).sort((a, b) => a.vence[0] - b.vence[0] || (b.dudaVigencia - a.dudaVigencia));
     main.innerHTML = `
       <section class="portada">
@@ -1021,11 +1064,11 @@ window.BANCAS = {
       </section>
       <div id="novedades"></div>
       <section class="hoja">
-        ${cabecera('En qué etapa están', 'Primera lectura es una aprobación inicial, aunque el sitio oficial la muestre como “sancionado”.')}
-        <ol class="recorrido">${et.map((e, i) => `<li><a href="${enlaceA({ etapa: e.id })}" title="${esc(e.ayuda)}">${cuadros(i + 1, 5, 'Paso ' + (i + 1) + ' de 5')}<b>${e.n}</b><span>${e.nombre}</span><i><u style="width:${maxE ? (e.n / maxE * 100).toFixed(1) : 0}%"></u></i><small>${e.ayuda}</small></a></li>`).join('')}</ol>
+        ${cabecera('En qué etapa están', `Proyectos de ley ingresados desde ${CONFIG.inicioPeriodo.slice(0, 4)}${previos ? `, más ${previos} de ingreso anterior votados desde entonces, que se señalan en cada lista` : ''}. Primera lectura es una aprobación inicial, aunque el sitio oficial la muestre como “sancionado”.`)}
+        <ol class="recorrido">${et.map((e, i) => `<li><a href="${e.href || enlaceA({ etapa: e.id })}" title="${esc(e.ayuda)}">${cuadros(i + 1, 5, 'Paso ' + (i + 1) + ' de 5')}<b>${e.n}</b><span>${e.nombre}</span><i><u style="width:${maxE ? (e.n / maxE * 100).toFixed(1) : 0}%"></u></i><small>${e.ayuda}</small></a></li>`).join('')}</ol>
       </section>
       <section class="hoja">
-        ${cabecera('Quién presenta y dónde se discute', 'Proyectos por comisión cabecera y bloque de autoría. Tocá un número para ver la lista.')}
+        ${cabecera('Quién presenta y dónde se discute', 'Proyectos por comisión cabecera y bloque de autoría. Tocá un número para ver la lista. <a href="#/comisiones">Ver todas las comisiones</a>')}
         ${cruce({ filas: ordenar(cc).map(([k]) => ({ id: k, nombre: titulo(k) })), columnas: cols, valor: (c, b) => P.filter(p => p.comision === c && p.bloque === b).length, enlaceCelda: (c, b) => enlaceA({ comision: c, bloque: b }), enlaceFila: c => '#/comision/' + slug(titulo(c)), esquina: 'Comisión', unidad: 'proyectos' })}
       </section>
       <section class="hoja dos">
@@ -1212,7 +1255,7 @@ window.BANCAS = {
   function vistaLegisladores() {
     const nA = contar(E.proyectos, p => p.autor), de = E.of.exps.filter(e => e.f >= CONFIG.inicioPeriodo), nP = contar(de, e => e.a), nS = contar(E.of.exps.filter(e => e.s === 1 && e.fs >= CONFIG.inicioPeriodo), e => e.a);
     const otros = ordenar(nA).filter(([k]) => !legislador(k));
-    main.innerHTML = `<section class="hoja">${cabecera('Legisladores', `${E.comp.legisladores.length} bancas en ${E.comp.bloques.length} bloques. ${E.comp.enVivo ? 'Datos oficiales de la Legislatura' : 'Copia de respaldo'} al ${E.comp.fecha.split('-').reverse().join('/')}. Los proyectos se cuentan por autoría, de todo tipo, desde diciembre de 2025.`).replace(/h2/g, 'h1')}
+    main.innerHTML = `<section class="hoja">${cabecera('Legisladores', `${E.comp.legisladores.length} bancas en ${E.comp.bloques.length} bloques. ${E.comp.enVivo ? 'Datos oficiales de la Legislatura' : 'Copia de respaldo'} al ${E.comp.fecha.split('-').reverse().join('/')}. Los proyectos se cuentan por autoría, de todo tipo, desde enero de ${CONFIG.inicioPeriodo.slice(0, 4)}.`).replace(/h2/g, 'h1')}
       <div class="buscador"><input type="search" id="ql" placeholder="Filtrar por nombre o bloque" aria-label="Filtrar legisladores"></div>
       <div class="grupo"><h2>Autoridades</h2><ul class="personas">${E.comp.autoridades.map(a => { const l = legislador(a.apellido); const c = `${foto(a)}<b>${esc(a.nombre + ' ' + a.apellido)}</b><small>${esc(titulo(a.cargo))}</small>`; return `<li data-t="${esc(norm(a.nombre + ' ' + a.apellido + ' ' + a.cargo))}">${l ? `<a href="#/legislador/${encodeURIComponent(l.clave)}">${c}</a>` : `<div>${c}</div>`}</li>`; }).join('')}</ul></div>
       ${E.comp.bloques.map(b => `<div class="grupo"><h2>${esc(b.nombre)} <span>${b.miembros.length}</span></h2><ul class="personas">${b.miembros.map(l => `<li data-t="${esc(norm(l.nombre + ' ' + l.apellido + ' ' + b.nombre + ' ' + b.sigla))}"><a href="#/legislador/${encodeURIComponent(l.clave)}">${foto(l)}<b>${esc(l.nombre + ' ' + l.apellido)}</b><small>${l.cargoBloque ? esc(titulo(l.cargoBloque.toLowerCase().replace('presidente', 'presidencia'))) + ' del bloque<br>' : ''}${plural(nP.get(l.id) || 0, "presentado", "presentados")}, ${plural(nS.get(l.id) || 0, "aprobado", "aprobados")}</small></a></li>`).join('')}</ul></div>`).join('')}
@@ -1228,7 +1271,7 @@ window.BANCAS = {
     const pr = l ? E.of.exps.filter(e => e.f >= CONFIG.inicioPeriodo && e.a === l.id) : [];
     const cs = comisiones(), slugDe = c => (cs.find(x => x.oficial && x.oficial.id === c.id) || {}).slug;
     main.innerHTML = `<section class="perfil"><div class="perfil-in">${l ? foto(l) : ''}<div>${volver('#/legisladores', 'Legisladores')}<h1>${esc(nombre)}</h1><p>${l ? `${esc(bloque(l.sigla).nombre)}${l.cargoBloque ? ', ' + esc(l.cargoBloque.toLowerCase().replace('presidente', 'presidencia')) + ' del bloque' : ''}<br>Mandato hasta ${fmt(new Date(+l.hasta.slice(-4), +l.hasta.split('/')[1] - 1, +l.hasta.split('/')[0]))}` : 'No figura con banca en la composición actual'}</p></div>
-      ${l ? `<dl><div><dt>Presentados desde dic 2025</dt><dd>${pr.length}</dd></div><div><dt>Aprobados</dt><dd>${E.of.exps.filter(e => e.a === l.id && e.s === 1 && e.fs >= CONFIG.inicioPeriodo).length}</dd></div></dl>` : ""}</div></section>
+      ${l ? `<dl><div><dt>Presentados desde ${CONFIG.inicioPeriodo.slice(0, 4)}</dt><dd>${pr.length}</dd></div><div><dt>Aprobados</dt><dd>${E.of.exps.filter(e => e.a === l.id && e.s === 1 && e.fs >= CONFIG.inicioPeriodo).length}</dd></div></dl>` : ""}</div></section>
       <div id="perfil-oficial"></div>
       <section class="hoja dos"><div>${coms.length ? `<h3 class="sub">Comisiones que integra</h3><ul class="simple">${coms.map(({ c, i }) => `<li><a href="#/comision/${slugDe(c)}">${esc(titulo(c.nombre))}</a>${i.cargo ? ` <mark>${esc(i.cargo)}</mark>` : ''}</li>`).join('')}</ul>` : ''}
         ${!todos.length ? "" : `<h3 class="sub">Comisiones que tratan sus leyes</h3>` + barras(ordenar(contar(todos, p => p.comision)).slice(0, 8).map(([k, n]) => ({ nombre: titulo(k), n, href: enlaceA({ autor: (todos[0].autor === clave || !l) ? clave : l.clave, comision: k }) })))}</div>
@@ -1246,21 +1289,19 @@ window.BANCAS = {
     E.proyectos.forEach(p => { p.reuniones.forEach(d => add(d, 'Reunión de diputados', p)); p.reunionesAsesores.forEach(d => add(d, 'Reunión de asesores', p)); if (p.audiencia) add(p.audiencia, 'Audiencia pública', p); });
     const todos = [...ev.values()], fut = todos.filter(e => e.d >= hoy).sort((a, b) => a.d - b.d), pas = todos.filter(e => e.d < hoy).sort((a, b) => b.d - a.d);
     const pinta = a => `<ol class="agenda">${a.map(e => `<li><time datetime="${e.d.getFullYear()}-${e.d.getMonth() + 1}-${e.d.getDate()}"><b>${e.d.getDate()}</b>${MESES[e.d.getMonth()]} ${e.d.getFullYear()}</time><div><h3>${e.tipo}</h3><ul>${e.ps.map(p => `<li><a href="#/proyecto/${esc(p.id)}"><b>${esc(p.id)}</b> ${esc(p.objeto || p.sumario)}</a></li>`).join('')}</ul></div></li>`).join('')}</ol>`;
-    const venc = E.proyectos.filter(p => p.vence.length), anios = [...new Set(venc.map(p => p.vence[0]))].sort();
     main.innerHTML = `<section class="hoja">${cabecera('Agenda', 'Reuniones y audiencias anotadas en la planilla.').replace(/h2/g, 'h1')}
       <h2 class="sub">Próximas fechas</h2>${fut.length ? pinta(fut) : '<p class="vacio">No hay fechas futuras cargadas en la planilla.</p>'}</section>
-      ${anios.length ? `<section class="hoja">${cabecera('Caducidades', 'Fechas límite según las observaciones. Las dudosas todavía hay que confirmarlas con Secretaría Parlamentaria.')}${anios.map(a => `<h3 class="sub">Fines de febrero de ${a}</h3><ul class="simple">${venc.filter(p => p.vence[0] === a).map(p => `<li><a href="#/proyecto/${esc(p.id)}"><b>${esc(p.id)}</b> ${esc(p.objeto || p.sumario)}</a>${p.dudaVigencia ? ` <mark>En duda: podría ser ${p.vence[p.vence.length - 1]}</mark>` : ''}</li>`).join('')}</ul>`).join('')}</section>` : ''}
       <section class="hoja">${cabecera('Ya ocurrieron')}${pinta(pas)}</section>`;
   }
 
   function noEncontrado(que, h, t) { main.innerHTML = `<section class="hoja"><h1>No encontramos ${que}</h1><p>El enlace puede ser viejo o la planilla pudo cambiar. <a href="${h}">${t}</a></p></section>`; }
 
   /* ---------- Navegación ---------- */
-  const VISTAS = { panorama: vistaPanorama, proyectos: (_, q) => vistaProyectos(q), comisiones: vistaComisiones, comision: vistaComision, legisladores: vistaLegisladores, legislador: vistaLegislador, agenda: vistaAgenda };
+  const VISTAS = { '': vistaPanorama, panorama: vistaPanorama, proyectos: (_, q) => vistaProyectos(q), comisiones: vistaComisiones, comision: vistaComision, legisladores: vistaLegisladores, legislador: vistaLegislador, agenda: vistaAgenda };
   const partes = h => { const [r, q] = h.replace(/^#\/?/, '').split('?'); const [v, ...a] = r.split('/'); let arg = a.join('/'); try { arg = decodeURIComponent(arg); } catch (e) { /* tal cual */ } return { v, arg, q: Object.fromEntries(new URLSearchParams(q || '')) }; };
-  const NOMBRES = { '': 'El bloque', expedientes: 'Proyectos del bloque', sesiones: 'Sesiones', comparar: 'Comparar', panorama: 'Legislatura', proyectos: 'Leyes', comisiones: 'Comisiones', comision: 'Comisiones', legisladores: 'Legisladores', legislador: 'Legisladores', agenda: 'Agenda' };
+  const NOMBRES = { '': 'Legislatura', bloque: 'El bloque', expedientes: 'Proyectos C+D', sesiones: 'Sesiones', comparar: 'Comparar', panorama: 'Legislatura', proyectos: 'Leyes', comisiones: 'Comisiones', comision: 'Comisiones', legisladores: 'Legisladores', legislador: 'Legisladores', agenda: 'Agenda' };
   function tituloPagina() {
-    const { v } = partes(E.base); document.title = (NOMBRES[v] || 'Página no encontrada') + ' | Legislatura | Confianza y Desarrollo';
+    const { v } = partes(E.base); document.title = (NOMBRES[v] || 'Página no encontrada') + (NOMBRES[v] === 'Legislatura' ? '' : ' | Legislatura') + ' | Confianza y Desarrollo';
     $$('#nav a').forEach(a => { if (NOMBRES[partes(a.hash).v] === NOMBRES[v]) { a.setAttribute('aria-current', 'page'); a.parentNode.scrollLeft = a.offsetLeft - a.parentNode.offsetLeft - 60; } else a.removeAttribute('aria-current'); });
   }
   let pintada = null;
@@ -1299,7 +1340,7 @@ window.BANCAS = {
       const r = await Datos.cargarPlanilla(); const cambio = r.texto !== E.texto;
       E.fecha = r.fecha; E.copia = r.copia;
       if (cambio) {
-        const primera = !E.texto; Object.assign(E, { texto: r.texto, proyectos: r.proyectos, porId: new Map(r.proyectos.map(p => [p.id, p])) });
+        const primera = !E.texto; Object.assign(E, { texto: r.texto, todos: r.proyectos, porId: new Map(r.proyectos.map(p => [p.id, p])) });
         componer(); calcularNovedades();
         if (primera) navegar(); else repintar();
       }
@@ -1324,7 +1365,7 @@ window.BANCAS = {
   function ir(h) { const y = scrollY; history.pushState(null, "", h); pintarBase(h); scrollTo(0, y); }
 
   // Cruza los datos oficiales con la planilla. Se rehace cada vez que cambia cualquiera de los dos.
-  function componer() { E.of = Oficial.unir(window.BASE_OFICIAL, E.nov, E.proyectos); E.of.vieja = !!(E.nov && E.nov.vieja); E.of.falla = E.falla; }
+  function componer() { E.of = Oficial.unir(window.BASE_OFICIAL, E.nov, E.todos); E.proyectos = E.todos.filter(delPeriodo); E.of.vieja = !!(E.nov && E.nov.vieja); E.of.falla = E.falla; }
   function iniciar() {
   E.comp = preparar(window.COMPOSICION_RESPALDO);
   componer();
@@ -1337,14 +1378,14 @@ window.BANCAS = {
     if (E.texto && (!igual || partes(E.base).v === 'legisladores')) repintar();
   }).catch(e => console.warn('Composición: se usa la copia de respaldo.', e.message));
   }
-  window.App = { E, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales, VISTAS, ir, fijar, csv, iniciar };
+  window.App = { E, arrastre, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales, VISTAS, ir, fijar, csv, iniciar };
 })();
 </script>
   <script>
 /* Análisis del bloque propio, de cada diputado y comparativas, sobre los expedientes oficiales. */
 (function () {
   'use strict';
-  const { E, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales } = window.App;
+  const { E, arrastre, $, $$, main, cabecera, cuadros, foto, fmt, plural, contar, ordenar, ruta, resaltar, legislador, comisiones, ORDEN_CARGO, iniciales } = window.App;
   const { esc, MESES, barras } = Graficos, { norm, titulo, siglaDe, bloque } = Datos;
   const PROPIO = CONFIG.bloquePropio;
   const fecha = s => s ? fmt(Oficial.deISO(s)) : '';
@@ -1363,39 +1404,41 @@ window.BANCAS = {
 
   /* ---------- Períodos y selección ---------- */
   const hace = n => Oficial.mas(Oficial.iso(new Date()), -n);
-  const PERIODOS = {
-    actual: ['Desde diciembre de 2025', () => CONFIG.inicioPeriodo], anio: ['Año ' + new Date().getFullYear(), () => new Date().getFullYear() + '-01-01'],
-    d90: ['Últimos 90 días', () => hace(90)], hist: ['Desde diciembre de 2023', () => CONFIG.inicioHistorico]
-  };
-  const desdeDe = q => (PERIODOS[q.per] || PERIODOS.actual)[1]();
+  // Cada período es [desde, hasta]. Los años se agregan solos: en 2027 aparecen "Año 2027" y "Año 2026".
+  const INI = CONFIG.inicioPeriodo, A0 = +INI.slice(0, 4), ANIOS = []; for (let a = new Date().getFullYear(); a >= A0; a--) ANIOS.push(a);
+  const PERIODOS = { actual: [ANIOS.length > 1 ? 'Desde enero de ' + A0 : 'Año ' + A0, () => [INI, '9999']] };
+  if (ANIOS.length > 1) ANIOS.forEach(a => { PERIODOS['a' + a] = ['Año ' + a, () => [a + '-01-01', a + '-12-31']]; });
+  PERIODOS.d90 = ['Últimos 90 días', () => [hace(90), '9999']];
+  const rangoDe = q => (PERIODOS[q.per] || PERIODOS.actual)[1]();
+  const en = (s, r) => !!s && s >= r[0] && s <= r[1];
   const propios = () => E.comp.legisladores.filter(l => l.sigla === PROPIO);
   const idsPropios = () => new Set(propios().map(l => l.id));
   const firma = (e, ids, rol) => rol === 'co' ? !ids.has(e.a) && e.c.some(c => ids.has(c)) : rol === 'ac' ? ids.has(e.a) || e.c.some(c => ids.has(c)) : ids.has(e.a);
   // Entra lo ingresado en el período y también lo votado en el período, aunque haya ingresado antes.
-  const toca = (e, d) => e.f >= d || !!e.s && (e.fs || '') >= d;
-  const enPeriodo = q => { const d = desdeDe(q); return E.of.exps.filter(e => toca(e, d) && (!q.tipo || e.t === q.tipo)); };
+  const toca = (e, r) => en(e.f, r) || !!e.s && en(e.fs, r);
+  const enPeriodo = q => { const r = rangoDe(q); return E.of.exps.filter(e => toca(e, r) && (!q.tipo || e.t === q.tipo)); };
 
   const mediana = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
   const dias = e => Math.round((Oficial.deISO(e.fs) - Oficial.deISO(e.f)) / 864e5);
-  function medir(a, d) {
-    const de = k => a.filter(e => estadoDe(e) === k).length, ap = a.filter(e => e.s === 1), pr = a.filter(e => e.f >= d);
-    return { n: pr.length, L: pr.filter(e => e.t === 'L').length, D: pr.filter(e => e.t === 'D').length, R: pr.filter(e => e.t === 'R').length, previos: ap.filter(e => e.f < d).length,
-      aprob: ap.length, leyes: ap.filter(e => e.t === 'L').length, primera: de('primera'), desp: a.filter(e => e.desp).length, unif: a.filter(e => e.un).length, unifAp: ap.filter(e => e.un).length, arch: de('archivado'), tram: de('tramite') + de('dictamen'),
+  function medir(a, r) {
+    const de = k => a.filter(e => estadoDe(e) === k).length, ap = a.filter(e => e.s === 1 && en(e.fs, r)), pr = a.filter(e => en(e.f, r));
+    return { n: pr.length, L: pr.filter(e => e.t === 'L').length, D: pr.filter(e => e.t === 'D').length, R: pr.filter(e => e.t === 'R').length, previos: ap.filter(e => e.f < r[0]).length,
+      aprob: ap.length, leyes: ap.filter(e => e.t === 'L').length, primera: a.filter(e => e.s === 2 && en(e.fs, r)).length, desp: a.filter(e => e.desp).length, unif: a.filter(e => e.un).length, unifAp: ap.filter(e => e.un).length, arch: de('archivado'), tram: de('tramite') + de('dictamen'),
       tasa: pr.length ? pr.filter(e => e.s === 1).length / pr.length * 100 : null, dias: mediana(ap.filter(e => e.fs).map(dias)) };
   }
   const pct = v => v == null ? '–' : Math.round(v) + '%';
-  function asistencia(id, desde) {
+  function asistencia(id, r) {
     const A = E.of.asistencia, por = A.por[id] || {}; let si = 0, tot = 0; const det = [];
-    A.sesiones.forEach((s, i) => { if (s[0] >= desde && por[i] != null) { tot++; si += por[i]; det.push([s[0], s[1], por[i]]); } });
+    A.sesiones.forEach((s, i) => { if (en(s[0], r) && por[i] != null) { tot++; si += por[i]; det.push([s[0], s[1], por[i]]); } });
     return { si, tot, pct: tot ? si / tot * 100 : null, det: det.sort((a, b) => a[0].localeCompare(b[0])) };
   }
 
   /* ---------- Controles compartidos ---------- */
   const select = (n, et, op, v) => `<label>${et}<select name="${n}">${op.map(([k, t]) => `<option value="${esc(k)}"${(v || '') === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-  const perOp = hist => Object.entries(PERIODOS).filter(([k]) => hist || k !== 'hist').map(([k, p]) => [k === 'actual' ? '' : k, p[0]]);
+  const perOp = () => Object.entries(PERIODOS).map(([k, p]) => [k === 'actual' ? '' : k, p[0]]);
   const TIPO_OP = [['', 'Todos los tipos'], ...Object.entries(TIPOS).map(([k, t]) => [k, t[1]])];
   const ROL_OP = [['', 'Solo autoría'], ['ac', 'Autoría y coautoría']];
-  const controles = (q, { hist, rol, tipo } = {}) => `<form class="controles" id="controles">${select('per', 'Período', perOp(hist), q.per)}${rol ? select('rol', 'Firma', ROL_OP, q.rol) : ''}${tipo ? select('tipo', 'Tipo', TIPO_OP, q.tipo) : ''}<p>Datos oficiales al ${esc(fmt(new Date(E.of.alDia)))}${E.of.vieja ? '. <a href="actualizar-base.html">Hay que regenerar la base</a>' : E.of.falla ? '. No se pudieron traer las novedades' : ''}</p></form>`;
+  const controles = (q, { rol, tipo } = {}) => `<form class="controles" id="controles">${select('per', 'Período', perOp(), q.per)}${rol ? select('rol', 'Firma', ROL_OP, q.rol) : ''}${tipo ? select('tipo', 'Tipo', TIPO_OP, q.tipo) : ''}<p>Datos oficiales al ${esc(fmt(new Date(E.of.alDia)))}${E.of.vieja ? '. <a href="actualizar-base.html">Hay que regenerar la base</a>' : E.of.falla ? '. No se pudieron traer las novedades' : ''}</p></form>`;
   function alCambiar(q, r) {
     const f = $('#controles'); f.onsubmit = e => e.preventDefault();
     f.onchange = e => { const n = { ...q, [e.target.name]: e.target.value }; App.ir(ruta(r, n)); const s = $(`#controles [name=${e.target.name}]`); if (s) s.focus({ preventScroll: true }); };
@@ -1413,10 +1456,10 @@ window.BANCAS = {
   }
 
   /* ---------- Series por mes: presentados y aprobados ---------- */
-  function porMes(a, desde) {
-    const mes = s => s.slice(0, 7), ini = mes(desde), fin = mes(Oficial.iso(new Date())), ms = []; let [y, m] = ini.split('-').map(Number);
+  function porMes(a, r) {
+    const mes = s => s.slice(0, 7), hoy = Oficial.iso(new Date()), ini = mes(r[0]), fin = mes(r[1] < hoy ? r[1] : hoy), ms = []; let [y, m] = ini.split('-').map(Number);
     for (;;) { const k = y + '-' + String(m).padStart(2, '0'); ms.push(k); if (k >= fin) break; if (++m > 12) { m = 1; y++; } }
-    const p = contar(a, e => mes(e.f)), ap = contar(a.filter(e => e.s === 1 && e.fs), e => mes(e.fs)), max = Math.max(1, ...p.values(), ...ap.values());
+    const p = contar(a.filter(e => en(e.f, r)), e => mes(e.f)), ap = contar(a.filter(e => e.s === 1 && en(e.fs, r)), e => mes(e.fs)), max = Math.max(1, ...p.values(), ...ap.values());
     const paso = [1, 2, 5, 10, 20, 25, 50, 100].find(x => max / x <= 4) || 200, tope = Math.ceil(max / paso) * paso, W = 760, H = 236, x0 = 34, y0 = 190, alto = 170, b = (W - x0) / ms.length, an = Math.min(18, (b - 6) / 2), Y = v => y0 - v / tope * alto;
     let s = ''; for (let v = 0; v <= tope; v += paso) s += `<line x1="${x0}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" class="${v ? 'guia' : 'eje'}"/><text x="${x0 - 7}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
     const col = (x, v, c) => { const h = y0 - Y(v), r = Math.min(3, h, an / 2); return v ? `<path class="${c}" d="M${x},${y0}v${-(h - r)}q0,${-r} ${r},${-r}h${an - 2 * r}q${r},0 ${r},${r}v${h - r}z"/>` : ''; };
@@ -1431,10 +1474,10 @@ window.BANCAS = {
 
   /* ---------- Cuadro presentados / resultados ---------- */
   function resultados(a, q) {
-    const filas = [...Object.entries(TIPOS).map(([k, t]) => ({ k, t: t[1], m: medir(a.filter(e => e.t === k), desdeDe(q)) })), { k: '', t: 'Total', m: medir(a, desdeDe(q)) }].filter(f => !q.tipo || f.k === q.tipo);
+    const filas = [...Object.entries(TIPOS).map(([k, t]) => ({ k, t: t[1], m: medir(a.filter(e => e.t === k), rangoDe(q)) })), { k: '', t: 'Total', m: medir(a, rangoDe(q)) }].filter(f => !q.tipo || f.k === q.tipo);
     const c = (f, n, x) => n ? `<a href="${enl('expedientes', { per: q.per, rol: q.rol, dip: q.dip, tipo: f.k || q.tipo, ...x })}">${n}</a>` : '0';
     return `<div class="desliza" tabindex="0" role="region" aria-label="Presentados y resultados por tipo"><table class="tabla grande"><thead><tr><th scope="col">Tipo</th><th scope="col">Presentados</th><th scope="col">Sancionados o aprobados</th><th scope="col">Tasa</th><th scope="col">Primera lectura</th><th scope="col">En trámite</th><th scope="col">Archivados</th><th scope="col">Con despacho</th><th scope="col">Unificados con otro</th><th scope="col">Días hasta aprobarse</th></tr></thead><tbody>${filas.map(f => `<tr${f.k ? '' : ' class="total"'}><th scope="row">${f.t}</th><td>${c(f, f.m.n, { ing: '1' })}</td><td class="clave-c">${c(f, f.m.aprob, { estado: 'aprobado' })}${f.m.unifAp ? `<small>${f.m.unifAp} por unificación</small>` : ''}${f.m.previos ? `<small>${f.m.previos} de ingreso anterior</small>` : ''}</td><td>${pct(f.m.tasa)}</td><td>${c(f, f.m.primera, { estado: 'primera' })}</td><td>${c(f, f.m.tram, { estado: 'pendiente' })}</td><td>${c(f, f.m.arch, { estado: 'archivado' })}</td><td>${c(f, f.m.desp, { desp: '1' })}</td><td>${c(f, f.m.unif, { uni: '1' })}</td><td>${f.m.dias == null ? '–' : f.m.dias}</td></tr>`).join('')}</tbody></table></div>
-      <p class="nota">Presentados son los ingresados en el período. Aprobados son todos los votados en el período, aunque hayan ingresado antes. La tasa mide cuántos de los presentados se aprobaron. Cada proyecto figura con el tipo con que se presentó. Los días son la mediana entre el ingreso y la sesión. Un proyecto unificado sigue el trámite del expediente cabeza: si el texto común se aprobó, cuenta como aprobado para cada autor.</p>`;
+      <p class="nota">Presentados son los ingresados en el período. Aprobados son todos los votados en el período, aunque hayan ingresado o tenido aprobación inicial antes: esos se indican aparte. La tasa mide cuántos de los presentados se aprobaron. Cada proyecto figura con el tipo con que se presentó. Los días son la mediana entre el ingreso y la sesión. Un proyecto unificado sigue el trámite del expediente cabeza: si el texto común se aprobó, cuenta como aprobado para cada autor.</p>`;
   }
   function porSesion(a, q) {
     const m = [...contar(a.filter(e => e.s && e.fs), e => e.fs)].sort((x, y) => y[0].localeCompare(x[0])); if (!m.length) return '<p class="vacio">Ninguno se votó en el recinto en este período.</p>';
@@ -1444,9 +1487,10 @@ window.BANCAS = {
 
   /* ---------- Portada: el bloque ---------- */
   function vistaBloque(_, q) {
-    const ids = idsPropios(), desde = desdeDe(q), a = enPeriodo(q).filter(e => firma(e, ids, q.rol)), M = medir(a, desde), P = propios();
-    const deQuien = l => { const s = new Set([l.id]), au = enPeriodo(q).filter(e => e.a === l.id); return { l, m: medir(au, desde), co: enPeriodo(q).filter(e => e.f >= desde && firma(e, s, 'co')).length, as: asistencia(l.id, desde) }; };
+    const ids = idsPropios(), desde = rangoDe(q), a = enPeriodo(q).filter(e => firma(e, ids, q.rol)), M = medir(a, desde), P = propios();
+    const deQuien = l => { const s = new Set([l.id]), au = enPeriodo(q).filter(e => e.a === l.id); return { l, m: medir(au, desde), co: enPeriodo(q).filter(e => en(e.f, desde) && firma(e, s, 'co')).length, as: asistencia(l.id, desde) }; };
     const filas = P.map(deQuien), leyes = a.filter(e => e.t === 'L' && e.s === 1).sort((x, y) => y.fs.localeCompare(x.fs));
+    const anios = [...new Set(a.filter(e => e.s === 1 && e.f < desde[0]).map(e => e.f.slice(0, 4)))], previo = anios.length === 1 && anios[0] < desde[0].slice(0, 4) ? 'en ' + anios[0] : 'antes de este período';
     const cargos = E.comp.comisiones.flatMap(c => c.integrantes.filter(i => ids.has(i.id) && i.cargo).map(i => ({ c, i }))).sort((x, y) => ORDEN_CARGO(x.i.cargo) - ORDEN_CARGO(y.i.cargo));
     const slugs = new Map(comisiones().filter(c => c.oficial).map(c => [c.oficial.id, c.slug]));
     main.innerHTML = `
@@ -1454,16 +1498,16 @@ window.BANCAS = {
         <div class="huella" aria-hidden="true"></div>
         <div class="portada-texto">
           <h1><span>${plural(M.n, 'proyecto', 'proyectos')}</span> <span class="fino">${M.n === 1 ? 'presentado' : 'presentados'},</span> <span class="lima">${plural(M.aprob, 'aprobado', 'aprobados')}</span></h1>
-          <p class="bajada">${plural(M.leyes, 'es ley', 'son ley')}${M.unifAp ? `. ${plural(M.unifAp, 'se aprobó unificado', 'se aprobaron unificados')} con otro expediente` : ''}${M.previos ? `. ${plural(M.previos, 'había ingresado', 'habían ingresado')} antes de este período` : ''}. El bloque presentó ${plural(M.L, 'proyecto de ley', 'proyectos de ley')}, ${M.D} de declaración y ${M.R} de resolución.</p>
+          <p class="bajada">${plural(M.leyes, 'es ley', 'son ley')}${M.unifAp ? `. ${plural(M.unifAp, 'se aprobó unificado', 'se aprobaron unificados')} con otro expediente` : ''}${M.previos ? `. ${plural(M.previos, 'había ingresado', 'habían ingresado')} ${previo}` : ''}. El bloque presentó ${plural(M.L, 'proyecto de ley', 'proyectos de ley')}, ${M.D} de declaración y ${M.R} de resolución.</p>
           <form id="buscar-portada" role="search"><input type="search" name="q" placeholder="Buscar en los proyectos del bloque" aria-label="Buscar en los proyectos del bloque"><button type="submit">Buscar</button></form>
         </div>
         <ul class="equipo">${filas.map(f => `<li><a href="#/legislador/${encodeURIComponent(f.l.clave)}">${foto(f.l)}<span><b>${esc(f.l.nombre.split(' ')[0] + ' ' + f.l.apellido)}</b><small>${f.m.n} propios, ${f.m.aprob} aprobados</small></span></a></li>`).join('')}</ul>
       </section>
-      <div class="hoja franja">${controles(q, { hist: true, rol: true, tipo: true })}</div>
+      <div class="hoja franja">${controles(q, { rol: true, tipo: true })}</div>
       <section class="hoja">${cabecera('Qué presentó y hasta dónde llegó', q.rol === 'ac' ? 'Proyectos con al menos una firma del bloque.' : 'Proyectos encabezados por alguien del bloque.')}${resultados(a, q)}</section>
       <section class="hoja">${cabecera('Ranking interno', 'Tocá una columna para ordenar. Salvo la coautoría, cuenta los proyectos que cada uno encabeza.')}<div id="rank"></div></section>
       <section class="hoja dos"><div>${cabecera('Mes a mes')}${porMes(a, desde)}</div><div>${cabecera('En qué sesión se votaron')}${porSesion(a, q)}</div></section>
-      ${leyes.length ? `<section class="hoja">${cabecera(leyes.length === 1 ? 'La ley del bloque' : 'Las leyes del bloque', 'Con sanción definitiva.')}<ul class="leyes">${leyes.map(e => `<li><a href="#/proyecto/${esc(e.n)}"><b>${esc(e.ns || 'Ley')}</b><span>${esc(e.x)}</span><small>${esc(autorDe(e))}, ${fecha(e.fs)}${e.un ? '<br>' + esc(unido(e)) : ''}</small></a></li>`).join('')}</ul></section>` : ''}
+      ${leyes.length ? `<section class="hoja">${cabecera(leyes.length === 1 ? 'La ley del bloque' : 'Las leyes del bloque', 'Con sanción definitiva.')}<ul class="leyes">${leyes.map(e => `<li><a href="#/proyecto/${esc(e.n)}"><b>${esc(e.ns || 'Ley')}</b><span>${esc(e.x)}</span><small>${esc(autorDe(e))}, ${fecha(e.fs)}${e.un ? '<br>' + esc(unido(e)) : ''}${arrastre(e) ? '<br>' + esc(arrastre(e)) : ''}</small></a></li>`).join('')}</ul></section>` : ''}
       <section class="hoja">${cabecera('Lo último que se movió', `<a href="${enl('expedientes', { per: q.per, rol: q.rol, tipo: q.tipo, orden: 'mov' })}">Ver todos por fecha de movimiento</a>`)}<div id="movs"></div></section>
       <section class="hoja">${cabecera('Trabajo en comisión')}<div class="dos"><div><h3 class="sub">Dónde esperan los proyectos</h3>${ubicaciones(a, q)}<h3 class="sub">Conducción de comisiones</h3><ul class="simple">${cargos.map(({ c, i }) => `<li><a href="#/comision/${slugs.get(c.id)}">${esc(cap(c.nombre))}</a><br><small>${esc(i.nombre + ' ' + i.apellido)}, ${esc(i.cargo.toLowerCase().replace('president', 'presidenci').replace('presidencie', 'presidencia'))}</small></li>`).join('')}</ul></div><div>${dictamenes()}${reuniones(a)}</div></div></section>
       <section class="hoja">${cabecera('Con quién construye', 'Firmas de otros bloques en proyectos encabezados por el bloque.')}<div class="dos"><div>${aliados(enPeriodo(q).filter(e => ids.has(e.a)), q)}</div><div>${acompana(enPeriodo(q), ids, q)}</div></div></section>`;
@@ -1475,7 +1519,7 @@ window.BANCAS = {
       { k: 'co', t: 'Coautorías', v: f => f.co, h: n(f => f.co, { rol: 'co', ing: '1' }) }, { k: 'as', t: 'Asistencia', v: f => f.as.pct, h: f => f.as.tot ? `${f.as.si} de ${f.as.tot}` : '–', ayuda: 'Presencias en sesiones del recinto' }
     ], filas, 'n');
     $('#buscar-portada').onsubmit = e => { e.preventDefault(); location.hash = ruta('expedientes', { q: e.target.q.value.trim(), rol: 'ac' }); };
-    lista($('#movs'), [...a].sort(ORD.mov[1]).slice(0, 5), [], true); alCambiar(q, '');
+    lista($('#movs'), [...a].sort(ORD.mov[1]).slice(0, 5), [], true); alCambiar(q, 'bloque');
   }
   const nomId = id => { const l = E.comp.porId.get(id); return l ? l.apellido : ''; };
   const autorDe = e => nomId(e.a) || (e.an ? titulo(e.an.split(',')[0]) : 'Autor/a sin banca actual');
@@ -1486,7 +1530,7 @@ window.BANCAS = {
     const g = { todo: [], dividido: [], no: [], nada: [] };
     P.forEach(p => { const f = linea(p.firman, PROPIO), n = linea(p.noFirman, PROPIO); g[f ? (n || /dividido/i.test(f) ? 'dividido' : 'todo') : n ? 'no' : 'nada'].push(p); });
     const t = { todo: 'Firmó todo el bloque', dividido: 'Firmó una parte', no: 'No firmó', nada: 'Sin integrantes en la comisión o sin dato' };
-    return `<h3 class="sub">Dictámenes de ley</h3><p class="nota">Qué hizo el bloque en los ${P.length} dictámenes cargados en la planilla. Algunos son anteriores a diciembre de 2025, con otra integración del bloque.</p>${Object.keys(g).filter(k => g[k].length).map(k => `<details class="desplegable"><summary>${t[k]}<b>${g[k].length}</b></summary><ul>${g[k].map(p => `<li><a href="#/proyecto/${esc(p.id)}"><b>${esc(p.id)}</b> ${esc(p.objeto || p.sumario)}</a></li>`).join('')}</ul></details>`).join('')}`;
+    return `<h3 class="sub">Dictámenes de ley</h3><p class="nota">Qué hizo el bloque en los ${P.length} dictámenes cargados en la planilla.</p>${Object.keys(g).filter(k => g[k].length).map(k => `<details class="desplegable"><summary>${t[k]}<b>${g[k].length}</b></summary><ul>${g[k].map(p => `<li><a href="#/proyecto/${esc(p.id)}"><b>${esc(p.id)}</b> ${esc(p.objeto || p.sumario)}</a></li>`).join('')}</ul></details>`).join('')}`;
   }
   function reuniones(a) {
     const ids = new Set(a.map(e => e.i)), hoy = Oficial.iso(new Date());
@@ -1510,7 +1554,7 @@ window.BANCAS = {
     return `<li><a class="proyecto" href="#/proyecto/${esc(e.n)}"><span class="exp">${resaltar(e.n, w)}<small>${fecha(e.f)}</small></span>
       <span class="cuerpo"><strong>${resaltar(objeto(e) || oracion(e.x), w)}</strong>${objeto(e) ? `<small>${resaltar(e.x || '', w)}</small>` : ''}</span>
       <span class="meta"><b>${resaltar(autorDe(e), w)}</b><i>${otros.length ? 'con ' + (otros.length > 2 ? otros.slice(0, 2).map(esc).join(', ') + ' y ' + (otros.length - 2) + ' más' : otros.map(esc).join(' y ')) : 'sin coautores'}</i></span>
-      <span class="marcas"><span class="sens">${TIPOS[e.t][0]}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
+      <span class="marcas"><span class="sens">${TIPOS[e.t][0]}</span><span class="etapa${k === 'aprobado' ? '' : ' e0'}">${PASO[k] ? cuadros(PASO[k], 4, 'Paso ' + PASO[k] + ' de 4') : ''}${esc(nombreEstado(e))}${e.fs ? ', ' + fecha(e.fs) : ''}</span>${e.un ? `<span>${esc(unido(e).replace('u', 'U'))}</span>` : ''}${arrastre(e) ? `<span class="previo">${esc(arrastre(e))}</span>` : ''}${mov && e.m ? `<span>Movimiento del ${fecha(e.m)}</span>` : ''}${PASO[k] < 3 && e.u ? `<span>${esc(cap(e.u))}</span>` : ''}</span></a></li>`;
   }
   const objeto = e => { const p = E.porId.get(e.n); return p && p.objeto; };
   const oracion = s => { const t = String(s || 'Sin sumario').trim(); return t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase().replace(/\b(buenos aires|ciudad autónoma|gcaba|caba)\b/g, x => x.length < 6 ? x.toUpperCase() : x.replace(/\b\p{L}/gu, y => y.toUpperCase())) : t; };
@@ -1523,7 +1567,7 @@ window.BANCAS = {
   function vistaExpedientes(_, q) {
     const P = propios(), universo = E.of.exps.filter(e => e.propio);
     const ubic = ordenar(contar(universo.filter(e => PASO[estadoDe(e)] < 3), e => e.u)).map(([k]) => [k, cap(k)]).sort((a, b) => a[1].localeCompare(b[1], 'es')), ses = [...new Set(universo.map(e => e.fs).filter(Boolean))].sort().reverse().map(f => [f, fecha(f)]);
-    main.innerHTML = `<section class="hoja explorar"><h1 class="oculto">Proyectos del bloque</h1>
+    main.innerHTML = `<section class="hoja explorar"><h1 class="oculto">Proyectos C+D</h1>
       <div class="buscador"><input type="search" id="q" value="${esc(q.q || '')}" placeholder="Buscar en los proyectos del bloque" aria-label="Buscar en los proyectos del bloque"><button class="boton filtros-btn" type="button" aria-expanded="false" aria-controls="filtros">Filtros</button></div>
       <div class="columnas-2"><form class="filtros" id="filtros">
         ${select('dip', 'Diputado/a', [['', 'Todo el bloque'], ...P.map(l => [l.clave, l.nombre + ' ' + l.apellido])], q.dip)}
@@ -1531,22 +1575,23 @@ window.BANCAS = {
         ${select('tipo', 'Tipo', TIPO_OP, q.tipo)}
         ${select('estado', 'Resultado', [['', 'Todos'], ['pendiente', 'En trámite, con o sin despacho'], ...Object.entries(ESTADOS).filter(([k]) => k !== 'tramite')], q.estado)}
         ${select('ubic', 'Dónde está', [['', 'Cualquier lugar'], ...ubic], q.ubic)}${select('sesion', 'Sesión en que se votó', [['', 'Todas'], ...ses], q.sesion)}
-        ${select('per', 'Período', perOp(true), q.per)}
+        ${select('per', 'Período', perOp(), q.per)}
         <label class="check"><input type="checkbox" name="desp" value="1"${q.desp ? ' checked' : ''}>Con despacho</label><label class="check"><input type="checkbox" name="uni" value="1"${q.uni ? " checked" : ""}>Unificados con otro</label><label class="check"><input type="checkbox" name="ing" value="1"${q.ing ? ' checked' : ''}>Solo ingresados en el período</label></form>
       <div class="resultados"><div class="resumen-res"><p id="cuenta" aria-live="polite"></p><label>Orden <select id="orden">${Object.entries(ORD).map(([k, o]) => `<option value="${k}"${q.orden === k ? ' selected' : ''}>${o[0]}</option>`).join('')}</select></label><button type="button" class="boton" id="csv">Descargar CSV</button></div><div class="activos" id="activos"></div><div id="res"></div></div></div></section>`;
     let act = [];
     const pintar = () => {
-      const l = q.dip && legislador(q.dip), ids = l ? new Set([l.id]) : idsPropios(), w = norm(q.q).split(/\s+/).filter(Boolean);
+      const r = rangoDe(q), l = q.dip && legislador(q.dip), ids = l ? new Set([l.id]) : idsPropios(), w = norm(q.q).split(/\s+/).filter(Boolean);
       act = enPeriodo(q).filter(e => {
         const k = estadoDe(e); if (!e.propio || !firma(e, ids, q.rol)) return false;
         if (q.estado && !(q.estado === 'pendiente' ? k === 'tramite' || k === 'dictamen' : k === q.estado)) return false;
-        if (q.ubic && e.u !== q.ubic || q.sesion && e.fs !== q.sesion || q.desp && !e.desp || q.uni && !e.un || q.ing && e.f < desdeDe(q)) return false;
+        if (/^(aprobado|primera)$/.test(q.estado || '') && !en(e.fs, r)) return false;
+        if (q.ubic && e.u !== q.ubic || q.sesion && e.fs !== q.sesion || q.desp && !e.desp || q.uni && !e.un || q.ing && !en(e.f, r)) return false;
         if (q.aut && (E.comp.porId.get(e.a) || {}).sigla !== q.aut) return false;
         if (q.con && !e.c.some(c => (E.comp.porId.get(c) || {}).sigla === q.con)) return false;
         if (!w.length) return true;
         const t = e.txt || (e.txt = norm([e.n, e.x, objeto(e), autorDe(e), e.c.map(nomId).join(' '), e.u, e.ns, e.desp && e.desp[0], TIPOS[e.t][0]].join(' '))); return w.every(x => t.includes(x));
       }).sort((ORD[q.orden] || ORD.reciente)[1]);
-      const m = medir(act, desdeDe(q)); $('#cuenta').innerHTML = `<b>${act.length}</b> ${act.length === 1 ? 'proyecto' : 'proyectos'}${m.aprob && m.aprob < act.length ? `, ${plural(m.aprob, 'aprobado', 'aprobados')}` : ''}`;
+      const m = medir(act, r); $('#cuenta').innerHTML = `<b>${act.length}</b> ${act.length === 1 ? 'proyecto' : 'proyectos'}${m.aprob && m.aprob < act.length ? `, ${plural(m.aprob, 'aprobado', 'aprobados')}` : ''}`;
       const chips = $$('#filtros select').filter(s => s.value).map(s => [s.name, s.selectedOptions[0].textContent]); if (q.desp) chips.push(['desp', 'Con despacho']); if (q.uni) chips.push(['uni', 'Unificados con otro']); if (q.ing) chips.push(['ing', 'Ingresados en el período']); if (q.aut) chips.push(['aut', 'De ' + bloque(q.aut).nombre]); if (q.con) chips.push(['con', 'Con firma de ' + bloque(q.con).nombre]); if (q.q) chips.unshift(['q', '“' + q.q + '”']);
       $('#activos').innerHTML = chips.map(([k, t]) => `<button type="button" data-quitar="${k}" aria-label="Quitar filtro ${esc(t)}">${esc(t)}<span aria-hidden="true">×</span></button>`).join('');
       if (act.length) lista($('#res'), act, w.filter(x => x.length > 1), q.orden === 'mov'); else $('#res').innerHTML = '<p class="vacio">Ningún proyecto cumple todos los filtros. Quitá alguno o ampliá el período.</p>';
@@ -1567,13 +1612,13 @@ window.BANCAS = {
   function vistaSesiones() {
     const P = propios(), A = E.of.asistencia, dia = new Map(); E.of.sesiones.forEach(s => { if (!dia.has(s.f)) dia.set(s.f, []); dia.get(s.f).push(s); });
     const votados = E.of.exps.filter(e => e.autorPropio && e.s && e.fs);
-    const n = (f, t, est) => { const c = votados.filter(e => e.fs === f && (!t || e.t === t) && e.s === (est === 'primera' ? 2 : 1)).length; return c ? `<a href="${enl('expedientes', { per: 'hist', sesion: f, tipo: t, estado: est })}">${c}</a>` : '0'; };
+    const n = (f, t, est) => { const c = votados.filter(e => e.fs === f && (!t || e.t === t) && e.s === (est === 'primera' ? 2 : 1)).length; return c ? `<a href="${enl('expedientes', { sesion: f, tipo: t, estado: est })}">${c}</a>` : '0'; };
     const filas = [...dia].sort((a, b) => b[0].localeCompare(a[0])).map(([f, ss]) => {
       const idx = A.sesiones.map((s, i) => [s, i]).filter(x => x[0][0] === f).map(x => x[1]), faltas = P.filter(l => idx.some(i => (A.por[l.id] || {})[i] === 0));
       const docs = ss.filter(s => /^[1-9]\d*$/.test(s.d || '')).map(s => `<a href="${Oficial.urlDocumento(s.d)}" target="_blank" rel="noopener noreferrer">Asuntos tratados</a>`).join('<br>');
       return `<tr><th scope="row">${fecha(f)}<small>${[...new Set(ss.map(s => cap(s.t)))].join(' y ')}</small></th><td>${n(f, 'L', 'aprobado')}</td><td>${n(f, 'L', 'primera')}</td><td>${n(f, 'D', 'aprobado')}</td><td>${n(f, 'R', 'aprobado')}</td><td class="clave-c">${n(f, '', 'aprobado')}</td><td>${!idx.length ? 'Sin dato' : faltas.length ? 'Faltó ' + faltas.map(l => esc(l.apellido)).join(', ') : 'Completa'}</td><td>${docs || '–'}</td></tr>`;
     }).join('');
-    main.innerHTML = `<section class="hoja">${cabecera('Sesiones', 'Qué proyectos encabezados por el bloque se votaron en cada fecha. Tocá un número para ver cuáles.').replace(/h2/g, 'h1')}<div class="desliza" tabindex="0" role="region" aria-label="Sesiones"><table class="tabla grande"><thead><tr><th scope="col">Sesión</th><th scope="col">Leyes</th><th scope="col">Primeras lecturas</th><th scope="col">Declaraciones</th><th scope="col">Resoluciones</th><th scope="col">Total aprobado</th><th scope="col">Asistencia del bloque</th><th scope="col">Documento</th></tr></thead><tbody>${filas}</tbody></table></div><p class="nota">Sesiones desde diciembre de 2025. La fuente oficial que usa el sitio informa asistencia y aprobaciones, no cómo votó cada legislador.</p></section>`;
+    main.innerHTML = `<section class="hoja">${cabecera('Sesiones', 'Qué proyectos encabezados por el bloque se votaron en cada fecha. Tocá un número para ver cuáles.').replace(/h2/g, 'h1')}<div class="desliza" tabindex="0" role="region" aria-label="Sesiones"><table class="tabla grande"><thead><tr><th scope="col">Sesión</th><th scope="col">Leyes</th><th scope="col">Primeras lecturas</th><th scope="col">Declaraciones</th><th scope="col">Resoluciones</th><th scope="col">Total aprobado</th><th scope="col">Asistencia del bloque</th><th scope="col">Documento</th></tr></thead><tbody>${filas}</tbody></table></div><p class="nota">Sesiones desde enero de ${A0}. Incluye lo votado de ingresos anteriores. La fuente oficial que usa el sitio informa asistencia y aprobaciones, no cómo votó cada legislador.</p></section>`;
   }
 
   /* ---------- Comparativas ---------- */
@@ -1583,7 +1628,7 @@ window.BANCAS = {
   };
   const val = (k, m) => { const v = MET[k][1](m); return v == null ? '–' : MET[k][2] ? MET[k][2](v) : v; };
   function medidas(q) {
-    const a = enPeriodo(q), d = desdeDe(q), por = new Map(); a.forEach(e => { if (!por.has(e.a)) por.set(e.a, []); por.get(e.a).push(e); });
+    const a = enPeriodo(q), d = rangoDe(q), por = new Map(); a.forEach(e => { if (!por.has(e.a)) por.set(e.a, []); por.get(e.a).push(e); });
     const leg = E.comp.legisladores.map(l => ({ id: 'l:' + l.clave, l, nombre: l.nombre + ' ' + l.apellido, sigla: l.sigla, m: { ...medir(por.get(l.id) || [], d), asist: asistencia(l.id, d).pct } }));
     const blo = E.comp.bloques.map(b => { const ex = Object.entries(CONFIG.exIntegrantes || {}).filter(([, s]) => s === b.sigla).map(([id]) => ({ id })), x = [...b.miembros, ...ex].flatMap(l => por.get(l.id) || []), m = medir(x, d), as = b.miembros.map(l => asistencia(l.id, d)), t = as.reduce((s, y) => s + y.tot, 0), n = b.miembros.length; return { id: 'b:' + b.sigla, sigla: b.sigla, nombre: b.nombre, bancas: n, m: { ...m, porBanca: m.n / n, aprobBanca: m.aprob / n, asist: t ? as.reduce((s, y) => s + y.si, 0) / t * 100 : null } }; });
     return { leg, blo };
@@ -1615,9 +1660,9 @@ window.BANCAS = {
   function perfil(cont, l, q) {
     const id = new Set([l.id]), own = l.sigla === PROPIO;
     const pinta = () => {
-      const desde = desdeDe(q), base = own || cont.exps ? (cont.exps || E.of.exps) : E.of.exps, a = base.filter(e => toca(e, desde) && (!q.tipo || e.t === q.tipo) && firma(e, id, q.rol)), as = asistencia(l.id, desde), { leg } = medidas({ per: q.per === 'hist' ? '' : q.per, tipo: q.tipo });
+      const desde = rangoDe(q), base = own || cont.exps ? (cont.exps || E.of.exps) : E.of.exps, a = base.filter(e => toca(e, desde) && (!q.tipo || e.t === q.tipo) && firma(e, id, q.rol)), as = asistencia(l.id, desde), { leg } = medidas({ per: q.per, tipo: q.tipo });
       const yo = leg.find(x => x.l.id === l.id), pos = ['n', 'aprob', 'leyes'].map(k => { const v = MET[k][1](yo.m); return v ? `<li><b>${puesto(ranking(leg, k), yo, k)}°</b> de ${leg.length} en ${MET[k][0].toLowerCase()} <small>(${v})</small></li>` : ''; }).join('');
-      cont.innerHTML = `<section class="hoja">${cabecera('Producción legislativa')}${controles(q, { hist: own, rol: true, tipo: true })}
+      cont.innerHTML = `<section class="hoja">${cabecera('Producción legislativa')}${controles(q, { rol: true, tipo: true })}
         ${own ? resultados(a, { ...q, dip: l.clave }) : resultados(a, q).replace(/<a href="[^"]*">(\d+)<\/a>/g, '$1')}</section>
         <section class="hoja dos"><div>${cabecera('Mes a mes')}${porMes(a, desde)}</div><div>${cabecera('Lugar en el ranking', 'Entre todos los legisladores, por autoría.')}<ul class="puestos">${pos || '<li>Sin proyectos propios en el período.</li>'}</ul>
           <h3 class="sub">Asistencia a sesiones</h3>${as.tot ? `<p><b>${as.si} de ${as.tot}</b> presencias</p><p class="asist">${as.det.map(d => `<i class="${d[2] ? 'on' : ''}" tabindex="0" role="img" aria-label="${fecha(d[0])}: ${d[2] ? 'presente' : 'ausente'}" data-globo="${fecha(d[0])}|${esc(d[1])}: ${d[2] ? 'presente' : 'ausente con aviso'}"></i>`).join('')}</p>` : '<p>Sin sesiones registradas en el período.</p>'}</div></section>
@@ -1629,7 +1674,7 @@ window.BANCAS = {
     };
     pinta();
     // Para otros bloques la base guarda solo los números; los títulos se piden al entrar.
-    if (!own && l.idAutor) Oficial.buscar(CONFIG.inicioPeriodo, Oficial.iso(new Date()), l.idAutor).then(r => { cont.exps = r.map(e => { const b = E.of.porId.get(e.i); return b ? { ...b, x: e.x, u: e.u, e: e.e, d: e.d } : { ...e, desp: null, reu: [] }; }).concat(E.of.exps.filter(e => e.f < CONFIG.inicioPeriodo && toca(e, CONFIG.inicioPeriodo) && firma(e, id, 'ac'))); }).catch(() => { cont.falla = true; }).then(() => { if (cont.isConnected) pinta(); });
+    if (!own && l.idAutor) Oficial.buscar(CONFIG.inicioPeriodo, Oficial.iso(new Date()), l.idAutor).then(r => { cont.exps = r.map(e => { const b = E.of.porId.get(e.i); return b ? { ...b, x: e.x, u: e.u, e: e.e, d: e.d } : { ...e, desp: null, reu: [] }; }).concat(E.of.exps.filter(e => e.f < INI && firma(e, id, 'ac'))); }).catch(() => { cont.falla = true; }).then(() => { if (cont.isConnected) pinta(); });
   }
 
   /* ---------- Trámite oficial dentro de la ficha ---------- */
@@ -1652,7 +1697,7 @@ window.BANCAS = {
     } catch (err) { if (cont.isConnected) cont.innerHTML = `<p class="vacio">${err.message === 'vacio' ? 'El sitio oficial no tiene un expediente con ese número.' : 'El sitio oficial no respondió. Volvé a abrir la ficha en unos minutos.'}</p>`; }
   }
 
-  Object.assign(App.VISTAS, { '': vistaBloque, expedientes: vistaExpedientes, sesiones: vistaSesiones, comparar: vistaComparar });
+  Object.assign(App.VISTAS, { bloque: vistaBloque, expedientes: vistaExpedientes, sesiones: vistaSesiones, comparar: vistaComparar });
   Object.assign(App, { perfil, tramite });
   App.iniciar();
 })();

@@ -225,7 +225,7 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 12px; }
   <main><section class="hoja">
     <header class="titulo"><h1>Actualizar la base oficial</h1></header>
     <p>Vuelve a pedirle a la Legislatura todos los expedientes, sanciones, despachos, reuniones y asistencias. Tarda unos minutos: dejá esta pestaña abierta y a la vista.</p>
-    <p style="margin:12px 0 24px">Al terminar se descarga <b>base-oficial.js</b>. Subilo al repositorio, en reemplazo del que está. Alcanza con hacerlo una vez por mes.</p>
+    <p style="margin:12px 0 24px">Al terminar se descarga <b>base-oficial.js</b>. Subilo al repositorio, en reemplazo del que está. El sitio se actualiza solo aunque no lo hagas: esto sirve para que abra más rápido.</p>
     <button class="boton" id="ir" type="button">Generar base nueva</button>
     <p id="paso" role="status" style="margin-top:24px"></p>
     <p><a href="index.html">Volver al sitio</a></p>
@@ -247,10 +247,11 @@ window.CONFIG = {
   // Bloque en el que se enfoca el sitio (sigla de la planilla).
   bloquePropio: 'C+D',
 
-  // Desde cuándo se compara a todos los bloques (composición actual) y desde cuándo se
-  // guarda el historial de los diputados propios. Si los cambiás, regenerá la base con actualizar-base.html.
-  inicioPeriodo: '2025-12-10',
-  inicioHistorico: '2023-12-10',
+  // El sitio muestra lo ingresado desde inicioPeriodo y lo votado desde esa fecha aunque haya ingresado antes.
+  // inicioHistorico: desde cuándo se buscan los expedientes anteriores que se unificaron con algo votado después.
+  // Si los cambiás, regenerá la base con actualizar-base.html.
+  inicioPeriodo: '2026-01-01',
+  inicioHistorico: '2025-01-01',
 
   // Sigla de la planilla -> nombre completo, y cómo reconocerlo en el sitio oficial.
   // El orden es el que se usa en el hemiciclo y en los cruces.
@@ -314,7 +315,8 @@ window.CONFIG = {
   const ids = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
   const expediente = o => ({ i: o.id_expediente, n: o.nro_de_expediente, f: aISO(o.fch_inicio), t: TIPOS[o.tipo_proyecto_des], a: o.autor_id, an: o.autor_des, c: ids(o.coautores_id), u: o.ubicacion_des, e: o.descripcion, m: aISO(o.fch_movimiento), s: o.TieneSancion === '1' ? 1 : 0, x: o.sumario, d: o.urlDoc });
   // Un expediente puntual, por ejemplo uno viejo que se aprueba ahora.
-  async function traer(nro) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro && TIPOS[o.tipo_proyecto_des]).map(expediente)[0]; }
+  // Los de particulares no traen tipo: si lo votado fue una ley, se toma como tal.
+  async function traer([nro, tipo]) { const x = /^(\d+)-\w-(\d{4})$/.exec(nro), r = x ? await pedir(`GetExpedienteByNroyAnio?NroExpediente=${x[1]}&AnioExpediente=${x[2]}`).catch(() => []) : []; return r.filter(o => o.nro_de_expediente === nro).map(o => { const e = expediente(o); e.t = e.t || tipo; return e; }).filter(e => e.t)[0]; }
   const dia = s => (window.CONFIG.sesionesUnidas || {})[s] || s;
   const buscar = (desde, hasta, autor) => pedir(`GetExpedienteAvanzada?IdProyectoTipo=&IdAutoresInternos=${autor || ''}&IdUbicacion=&IdEstado=&Sumario=&SumarioExacto=&FechaDesde=${dmy(desde)}&FechaHasta=${dmy(hasta)}&AnioParlamentario=&Limite=5000`)
     .then(r => r.filter(o => TIPOS[o.tipo_proyecto_des]).map(expediente));
@@ -330,7 +332,7 @@ window.CONFIG = {
     const dn = (/Despacho\s+(\d+-\d{4})/i.exec(o.descripcion || "") || [])[1];
     return m && (o.id_expediente || dn) ? { i: o.id_expediente || "", nro: o.nro_de_expediente || "", dn, s: /inicial/i.test(m[2]) ? 2 : 1, fs: s.f, ns: m[3] || '', ley: /^ley/i.test(m[1]) } : null;
   }
-  const ubicar = (as, desp) => { const por = new Map(Object.entries(desp).map(([i, d]) => [d[0], i])); return as.map(({ dn, ...a }) => ({ ...a, i: a.i || por.get(dn) })).filter(a => a.i); };
+  const ubicar = (as, desp) => { const por = new Map(Object.entries(desp).map(([i, d]) => [d[0], i])); return as.map(({ dn, ...a }) => ({ ...a, i: a.i || por.get(dn) })).filter(a => a.i).sort((a, b) => a.fs.localeCompare(b.fs) || b.s - a.s); };
   const asuntos = s => pedir('GetAsuntoConsideradoItemByIdSesion?idSesion=' + s.id).then(r => r.map(o => leerAsunto(o, s)).filter(Boolean));
   async function detalleSancion(e) {
     const r = await pedir('GetExpedienteSancionAprobacionVeto?IdExpediente=' + e.i);
@@ -378,42 +380,52 @@ window.CONFIG = {
     if (!propios.length) throw new Error('No se encontró al bloque en el sitio oficial');
     const set = new Set(propios.map(l => l.id_legislador)), activos = new Set(leg.map(l => l.id_legislador)), mapa = new Map();
     (await enTandas(tramos(INICIO, hoy, 14), t => buscar(...t), av('Expedientes de todos los bloques'))).flat().forEach(e => mapa.set(e.i, e));
-    const hist = []; propios.forEach(l => tramos(HISTORICO, mas(INICIO, -1), 180).forEach(t => hist.push([...t, l.id_autor])));
-    (await enTandas(hist, t => buscar(...t), av('Historial de los diputados del bloque'))).flat().forEach(e => { if (!mapa.has(e.i)) mapa.set(e.i, e); });
+    // Los anteriores que se unificaron con otro: al final quedan solo los que se votaron en el período.
+    (await enTandas(tramos(HISTORICO, mas(INICIO, -1), 14), t => buscar(...t), av('Unificados de ingresos anteriores'))).flat().forEach(e => { if (!mapa.has(e.i) && !e.s && AGREGADO.test(e.e)) mapa.set(e.i, e); });
     const ses = await sesiones(INICIO, hoy);
     const desp = {}; (await enTandas(tramos(HISTORICO, hoy, 30), t => despachos(...t), av('Despachos'))).flat().forEach(d => { desp[d[0]] = d.slice(1); });
     const votos = ubicar((await enTandas(ses, asuntos, av('Votaciones por sesión'))).flat(), desp);
     // Lo aprobado en el período cuenta aunque haya ingresado antes, junto con lo que se le unificó.
-    const sumar = async ns => (await enTandas([...new Set(ns)], traer, av('Aprobados de ingresos anteriores'))).filter(e => e && !mapa.has(e.i)).map(e => { mapa.set(e.i, e); return e; });
-    await sumar(votos.filter(a => a.nro && !mapa.has(a.i)).map(a => a.nro));
+    const sumar = async ns => (await enTandas([...new Map(ns)], traer, av('Aprobados de ingresos anteriores'))).filter(e => e && !mapa.has(e.i)).map(e => { mapa.set(e.i, e); return e; });
+    await sumar(votos.filter(a => a.nro && !mapa.has(a.i)).map(a => [a.nro, a.ley ? 'L' : '']));
     const hijos = (await enTandas([...new Set(votos.filter(a => a.ley).map(a => a.i))], i => pedir('GetExpedienteAgregados?IdExpediente=' + i).catch(() => []), av('Unificados con leyes votadas'))).flat().filter(o => !mapa.has(o.agregado_id_expediente));
-    const viejos = new Set(await sumar(hijos.map(o => o.agregado_nro_de_expediente)));
+    const viejos = new Set(await sumar(hijos.map(o => [o.agregado_nro_de_expediente, ''])));
     votos.forEach(({ nro, ley, ...a }) => { const e = mapa.get(a.i); if (e) Object.assign(e, a); });
-    const exps = [...mapa.values()];
+    let exps = [...mapa.values()];
     await enTandas(exps.filter(e => e.s && (e.t === 'L' || !e.fs || delBloque(e, set))), detalleSancion, av('Detalle de sanciones'));
 
     const reu = (await enTandas(habiles(INICIO, mas(hoy, 21)), reuniones, av('Reuniones de comisión'))).flat();
     await enTandas(exps.filter(e => !e.s && (viejos.has(e) || AGREGADO.test(e.e))), e => cabeza(e, mapa), av('Expedientes unificados'));
-    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(HISTORICO);
+    exps = exps.filter(e => e.f >= INICIO || (e.s && e.fs >= INICIO) || (e.k && e.k.fs >= INICIO));
+    aviso('Asistencia a sesiones', 0, 1); const pres = await asistencia(INICIO);
     // De los demás bloques alcanza con los datos que usan las comparativas.
     exps.forEach(e => { if (AGREGADO.test(e.e)) e.g = 1; if (ARCHIVO.test(e.e)) e.z = 1; if (!delBloque(e, set)) ['u', 'e', 'm', 'd', 'an', 'ds', ...(e.f < INICIO ? [] : ['x'])].forEach(k => delete e[k]); else if (activos.has(e.a)) delete e.an; if (!e.c.length) delete e.c; });
-    Object.keys(desp).forEach(i => { if (!mapa.has(i)) delete desp[i]; });
+    const quedan = new Set(exps.flatMap(e => [e.i, e.k && e.k.i])); Object.keys(desp).forEach(i => { if (!quedan.has(i)) delete desp[i]; });
     return { generado: new Date().toISOString(), hasta: hoy, inicio: INICIO, historico: HISTORICO, propios: [...set], exps, sesiones: ses, despachos: desp, reuniones: reu, asistencia: pres };
   }
 
   /* ---------- Novedades desde la base ---------- */
+  // Se guardan en el caché del navegador, que admite más que localStorage: a fin de año son varios megas.
+  const guardar = async (k, v) => { try { await (await caches.open('cyd-oficial')).put(k, new Response(JSON.stringify(v))); } catch (e) { /* sin caché */ } };
+  const leer = async k => { try { const r = await (await caches.open('cyd-oficial')).match(k); return r ? await r.json() : null; } catch (e) { return null; } };
+  // Las reuniones se piden día por día; las de hace más de dos semanas ya no cambian y no se vuelven a pedir.
+  async function reunionesDesde(desde, hasta, hoy) {
+    const vistas = await leer('reuniones') || {}, firme = mas(hoy, -14);
+    const r = (await enTandas(habiles(desde, hasta), async d => (d < firme && vistas[d]) || (vistas[d] = await reuniones(d)))).flat();
+    guardar('reuniones', Object.fromEntries(Object.entries(vistas).filter(([d]) => d >= desde && d < firme))); return r;
+  }
   async function novedades(base) {
-    const K = 'cyd-oficial-v2', hoy = iso(new Date());
-    try { const g = JSON.parse(localStorage.getItem(K)); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d; } catch (e) { /* sin caché */ }
+    const K = 'novedades-3', hoy = iso(new Date());
+    const g = await leer(K); if (g && g.base === base.generado && Date.now() - g.t < 3 * 36e5) return g.d;
     const desde = mas(base.hasta, -3);
-    if (desde < mas(hoy, -120)) return { vieja: true };
+    if (desde < mas(hoy, -500)) return { vieja: true };
     const autores = await pedir('GetDiputadosActivosNuevo?id_bloque='), set = new Set(base.propios), conocidos = new Set(base.sesiones.map(s => s.id));
     const [nuevos, propios, ses, desp, reu, pres] = await Promise.all([
       enTandas(tramos(desde, hoy, 10), t => buscar(...t)).then(r => r.flat()),
       // Ubicación y estado al día de los expedientes propios.
       enTandas(autores.filter(l => set.has(l.id_legislador)), l => buscar(base.inicio, hoy, l.id_autor), null, 2).then(r => r.flat()),
       sesiones(desde, hoy), enTandas(tramos(desde, hoy, 30), t => despachos(...t)).then(r => r.flat()),
-      enTandas(habiles(desde, mas(hoy, 21)), reuniones, null, 3).then(r => r.flat()), null
+      reunionesDesde(desde, mas(hoy, 21), hoy), null
     ]);
     const asu = (await enTandas(ses, asuntos)).flat(), haySesion = ses.some(s => !conocidos.has(s.id));
     // Lo sancionado sin sesión conocida se consulta aparte, para no confundir primera lectura con ley.
@@ -426,11 +438,13 @@ window.CONFIG = {
     const votados = [...new Set(ubicar(asu, dd).map(a => a.i))].filter(i => !(viejos.get(i) || {}).fs);
     const filas = (await enTandas(votados, i => pedir("GetExpedienteAgregados?IdExpediente=" + i).catch(() => []))).flat(), agr = filas.map(o => [o.agregado_id_expediente, o.id_expediente]);
     const agrNro = i => filas.filter(o => o.id_expediente === i).map(o => [o.agregado_id_expediente, o.agregado_nro_de_expediente]);
-    const hay = new Set([...base.exps, ...nuevos, ...propios].map(e => e.i)), nros = [...ubicar(asu, dd).filter(a => a.nro && !hay.has(a.i)).map(a => a.nro)];
-    for (const i of votados) agrNro(i).forEach(x => { if (!hay.has(x[0])) nros.push(x[1]); });
-    nuevos.push(...(await enTandas([...new Set(nros)], traer)).filter(e => e && !hay.has(e.i)));
-    const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.historico) : pres, fecha: new Date().toISOString() };
-    try { localStorage.setItem(K, JSON.stringify({ t: Date.now(), base: base.generado, d })); } catch (e) { /* sin espacio */ }
+    const hay = new Set([...base.exps, ...nuevos, ...propios].map(e => e.i)), nros = [...ubicar(asu, dd).filter(a => a.nro && !hay.has(a.i)).map(a => [a.nro, a.ley ? 'L' : ''])];
+    for (const i of votados) agrNro(i).forEach(x => { if (!hay.has(x[0])) nros.push([x[1], '']); });
+    const previos = (await enTandas([...new Map(nros)], traer)).filter(e => e && !hay.has(e.i)); nuevos.push(...previos);
+    // De una ley que venía de antes interesa saber cuándo tuvo la aprobación inicial.
+    await enTandas(previos.filter(e => e.t === 'L' && e.s), e => detalleSancion(e).catch(() => {}));
+    const d = { agr, nuevos, propios, ses, desp, reu, asu, desde, pres: haySesion ? await asistencia(base.inicio) : pres, fecha: new Date().toISOString() };
+    await guardar(K, { t: Date.now(), base: base.generado, d });
     return d;
   }
 
@@ -439,7 +453,7 @@ window.CONFIG = {
     if (nov && !nov.vieja) {
       [...nov.nuevos, ...nov.propios].forEach(e => { const v = m.get(e.i); e.g = AGREGADO.test(e.e) ? 1 : 0; e.z = ARCHIVO.test(e.e) ? 1 : 0; m.set(e.i, v ? { ...v, g: e.g, z: e.z, u: e.u, e: e.e, m: e.m, x: e.x, d: e.d, s: v.s || e.s, fs: v.fs || e.fs, ns: v.ns || e.ns, c: e.c, k: e.k || v.k } : { ...e }); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
-      ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (e) Object.assign(e, a); });
+      ubicar(nov.asu, B.despachos).forEach(({ nro, ley, ...a }) => { const e = m.get(a.i); if (!e) return; if (a.s === 1 && e.s === 2 && e.fs && e.fs < a.fs) e.fi = e.fs; Object.assign(e, a); });
       nov.ses.forEach(s => { if (!B.sesiones.some(x => x.id === s.id)) B.sesiones.push(s); });
       nov.desp.forEach(d => { B.despachos[d[0]] = d.slice(1); });
       B.reuniones = base.reuniones.filter(r => r[0] < nov.desde).concat(nov.reu);
@@ -472,6 +486,8 @@ window.CONFIG = {
       if (h.i) { e.desp = e.desp || h.desp; e.z = h.z; e.reu = [...new Set([...e.reu, ...h.reu])]; }
     });
     B.exps.forEach(e => { if (e.fs) e.fs = dia(e.fs); if (e.fi) e.fi = dia(e.fi); });
+    // Lo que ingresó antes del período queda solo si se votó dentro de él.
+    B.exps = B.exps.filter(e => e.f >= INICIO || (e.s && (e.fs || '') >= INICIO));
     B.sesiones = B.sesiones.map(s => ({ ...s, f: dia(s.f) }));
     B.asistencia = { ...B.asistencia, sesiones: B.asistencia.sesiones.map(([f, t]) => [dia(f), t]) };
     return B;
